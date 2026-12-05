@@ -166,6 +166,11 @@ public:
     virtual bool AwaitsProtectedDownload(DAddr addr, u64 size) { return false; }
     virtual bool AwaitsProtectedBufferDownload(DAddr addr, u64 size) { return false; }
     virtual void WaitProtectedBufferDownloads(DAddr addr, u64 size) {}
+    /// Lock-free: true when the region may hold a small readback the CPU cannot read before it
+    /// is published, also when readback waits are skipped.
+    virtual bool AwaitsStrictReadback(DAddr addr, u64 size) { return false; }
+    /// Wait until every small readback overlapping the exact byte range is published.
+    virtual void WaitStrictReadbacks(DAddr addr, u64 size) {}
 
     /// Commit the pending readbacks. Return true when the CPU cannot see any readback in
     /// flight before its publication, so a GPU signal may be published ahead of the GPU.

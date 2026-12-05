@@ -1064,8 +1064,10 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
         // A CPU access before publication faults and waits for this copy, so the fence need not.
         // Above the limit, those faults cost more than the fence wait they save.
         // When readback waits are skipped, keep the byte ranges registered so CPU stores still
-        // wait for publication and cannot be overwritten by an older GPU snapshot.
+        // wait for publication and cannot be overwritten by an older GPU snapshot. Small copies
+        // stay unreadable too: games read a readback as soon as its fence signals.
         auto& protected_ranges = pending_protected_ranges.emplace_back();
+        auto& strict_ranges = pending_strict_ranges.emplace_back();
         const bool protects_read_cached = device_memory.ProtectsReadCachedPages();
         const bool skip_wait = Settings::IsReadbackWaitSkipped() && protects_read_cached;
         pending_downloads_protected =
@@ -1081,12 +1083,19 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
                     protected_downloads.Add(addr, copy.size);
                     protected_download_pages.Set(addr, copy.size);
                     protected_ranges.emplace_back(addr, copy.size);
+                    if (skip_wait && copy.size <= MAX_PROTECTED_DOWNLOAD_BYTES) {
+                        strict_downloads.Add(addr, copy.size);
+                        strict_ranges.emplace_back(addr, copy.size);
+                    }
                 }
             }
             if (mark_read_cached) {
                 for (const auto& [addr, size] : protected_ranges) {
                     device_memory.UpdatePagesReadCachedCount(addr, size, 1);
                 }
+            }
+            for (const auto& [addr, size] : strict_ranges) {
+                device_memory.UpdatePagesReadCachedCount(addr, size, 1);
             }
         }
         pending_unprotected_downloads.push_back(!pending_downloads_protected);
@@ -1226,14 +1235,21 @@ void BufferCache<P>::PopAsyncBuffers() {
     const bool release_read_cached = pending_read_cached_protected.front();
     pending_read_cached_protected.pop_front();
     const auto& released_ranges = pending_protected_ranges.front();
+    const auto& strict_ranges = pending_strict_ranges.front();
     if (release_read_cached) {
         for (const auto& [addr, size] : released_ranges) {
             device_memory.QueueReadCachedRelease(addr, size);
         }
     }
+    for (const auto& [addr, size] : strict_ranges) {
+        device_memory.QueueReadCachedRelease(addr, size);
+    }
     if (!released_ranges.empty()) {
         {
             std::scoped_lock lk{protected_downloads_mutex};
+            for (const auto& [addr, size] : strict_ranges) {
+                strict_downloads.Remove(addr, size);
+            }
             using PageBits = decltype(protected_download_pages);
             for (const auto& [addr, size] : released_ranges) {
                 protected_downloads.Subtract(addr, size);
@@ -1257,6 +1273,7 @@ void BufferCache<P>::PopAsyncBuffers() {
         protected_download_epoch.notify_all();
     }
     pending_protected_ranges.pop_front();
+    pending_strict_ranges.pop_front();
 }
 
 template <class P>

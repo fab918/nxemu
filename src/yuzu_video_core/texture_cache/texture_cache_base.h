@@ -31,6 +31,7 @@
 #include "yuzu_video_core/compatible_formats.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
 #include "yuzu_video_core/delayed_destruction_ring.h"
+#include "yuzu_video_core/strict_download_set.h"
 #include "yuzu_video_core/engines/fermi_2d.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/descriptor_table.h"
@@ -485,6 +486,28 @@ public:
         return protected_download_pages.Any(addr, size);
     }
 
+    /// Lock-free: true when the region may hold a small image download the CPU cannot read
+    /// before it is published, also when readback waits are skipped
+    [[nodiscard]] bool AwaitsStrictDownload(DAddr addr, size_t size) const noexcept {
+        return strict_downloads.Any(addr, size);
+    }
+
+    /// Wait until every small image download overlapping the exact byte range is published
+    void WaitStrictDownload(DAddr addr, size_t size) const noexcept {
+        while (strict_downloads.Any(addr, size)) {
+            const u64 epoch = protected_download_epoch.load(std::memory_order_acquire);
+            bool hit;
+            {
+                std::scoped_lock lk{protected_downloads_mutex};
+                hit = strict_downloads.Overlaps(addr, size);
+            }
+            if (!hit) {
+                return;
+            }
+            protected_download_epoch.wait(epoch, std::memory_order_acquire);
+        }
+    }
+
     void WaitProtectedDownload(DAddr addr, size_t size) const noexcept {
         while (protected_download_pages.Any(addr, size)) {
             const u64 epoch = protected_download_epoch.load(std::memory_order_acquire);
@@ -897,6 +920,9 @@ private:
     // until publication, or whether the CPU may read them before it
     std::deque<boost::container::small_vector<std::pair<DAddr, u64>, 4>> pending_protected_ranges;
     std::deque<bool> pending_read_cached_protected;
+    // Per committed download list: the small images kept unreadable by the CPU until
+    // publication when readback waits are skipped
+    std::deque<boost::container::small_vector<std::pair<DAddr, u64>, 4>> pending_strict_ranges;
     std::deque<bool> pending_unprotected_downloads;
     size_t unprotected_downloads = 0;
     /// Committed downloads above this size keep the fence waiting, as the buffer cache does
@@ -905,6 +931,8 @@ private:
     Common::OverlapRangeSet<DAddr> protected_downloads;
     AtomicPageBits<34, 12> protected_download_pages;
     std::atomic<u64> protected_download_epoch{0};
+    /// Small image downloads guest reads wait for, guarded by protected_downloads_mutex
+    StrictDownloadSet strict_downloads;
     std::vector<AsyncBuffer> uncommitted_async_buffers;
     /// Images compute dispatches wrote, probed by the decode thread
     ComputeWriteHistory compute_writes;

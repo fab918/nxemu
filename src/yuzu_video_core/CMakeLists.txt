@@ -367,6 +367,7 @@ add_library(video_core STATIC
     shader_notify.h
     smaa_area_tex.h
     smaa_search_tex.h
+    strict_download_set.h
     surface.cpp
     surface.h
     texture_cache/accelerated_swizzle.cpp

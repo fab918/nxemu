@@ -2372,11 +2372,13 @@ bool TextureCache<P>::DownloadsProtected(std::span<const PendingDownload> downlo
 template <class P>
 void TextureCache<P>::ProtectCommittedDownloads() {
     auto& protected_ranges = pending_protected_ranges.emplace_back();
+    auto& strict_ranges = pending_strict_ranges.emplace_back();
     const bool is_protected = DownloadsProtected(uncommitted_downloads);
     pending_unprotected_downloads.push_back(!is_protected);
     unprotected_downloads += is_protected ? 0 : 1;
 #if !defined(__APPLE__)
-    const bool mark_read_cached = is_protected && !Settings::IsReadbackWaitSkipped();
+    const bool skip_wait = Settings::IsReadbackWaitSkipped();
+    const bool mark_read_cached = is_protected && !skip_wait;
     pending_read_cached_protected.push_back(mark_read_cached);
     if (!is_protected) {
         return;
@@ -2390,12 +2392,21 @@ void TextureCache<P>::ProtectCommittedDownloads() {
             protected_downloads.Add(addr, size);
             protected_download_pages.Set(addr, size);
             protected_ranges.emplace_back(addr, size);
+            // When readback waits are skipped, small images stay unreadable until publication
+            // too: games read a readback as soon as its fence signals
+            if (skip_wait && size <= MAX_PROTECTED_DOWNLOAD_BYTES) {
+                strict_downloads.Add(addr, size);
+                strict_ranges.emplace_back(addr, size);
+            }
         }
     }
     if (mark_read_cached) {
         for (const auto& [addr, size] : protected_ranges) {
             device_memory.UpdatePagesReadCachedCount(addr, size, 1);
         }
+    }
+    for (const auto& [addr, size] : strict_ranges) {
+        device_memory.UpdatePagesReadCachedCount(addr, size, 1);
     }
 #endif
 }
@@ -2405,6 +2416,7 @@ void TextureCache<P>::ReleaseDownloadProtection() {
     unprotected_downloads -= pending_unprotected_downloads.front() ? 1 : 0;
     pending_unprotected_downloads.pop_front();
     const auto& released_ranges = pending_protected_ranges.front();
+    const auto& strict_ranges = pending_strict_ranges.front();
 #if !defined(__APPLE__)
     const bool release_read_cached = pending_read_cached_protected.front();
     pending_read_cached_protected.pop_front();
@@ -2412,6 +2424,9 @@ void TextureCache<P>::ReleaseDownloadProtection() {
         for (const auto& [addr, size] : released_ranges) {
             device_memory.UpdatePagesReadCachedCount(addr, size, -1);
         }
+    }
+    for (const auto& [addr, size] : strict_ranges) {
+        device_memory.UpdatePagesReadCachedCount(addr, size, -1);
     }
 #else
     for (const auto& [addr, size] : released_ranges) {
@@ -2421,6 +2436,9 @@ void TextureCache<P>::ReleaseDownloadProtection() {
     if (!released_ranges.empty()) {
         {
             std::scoped_lock lk{protected_downloads_mutex};
+            for (const auto& [addr, size] : strict_ranges) {
+                strict_downloads.Remove(addr, size);
+            }
             using PageBits = decltype(protected_download_pages);
             for (const auto& [addr, size] : released_ranges) {
                 protected_downloads.Subtract(addr, size);
@@ -2445,6 +2463,7 @@ void TextureCache<P>::ReleaseDownloadProtection() {
         protected_download_epoch.notify_all();
     }
     pending_protected_ranges.pop_front();
+    pending_strict_ranges.pop_front();
 }
 
 template <class P>

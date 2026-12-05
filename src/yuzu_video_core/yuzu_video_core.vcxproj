@@ -233,6 +233,7 @@
     <ClInclude Include="shader_notify.h" />
     <ClInclude Include="smaa_area_tex.h" />
     <ClInclude Include="smaa_search_tex.h" />
+    <ClInclude Include="strict_download_set.h" />
     <ClInclude Include="surface.h" />
     <ClInclude Include="textures\astc.h" />
     <ClInclude Include="textures\bcn.h" />

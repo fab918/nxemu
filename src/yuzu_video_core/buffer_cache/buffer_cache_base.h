@@ -33,6 +33,7 @@
 #include "yuzu_video_core/delayed_destruction_ring.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/gpu_write_history.h"
+#include "yuzu_video_core/strict_download_set.h"
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
@@ -412,6 +413,28 @@ public:
                 std::scoped_lock lk{protected_downloads_mutex};
                 protected_downloads.ForEachInRange(addr, size,
                                                    [&](DAddr, DAddr, s32) { hit = true; });
+            }
+            if (!hit) {
+                return;
+            }
+            protected_download_epoch.wait(epoch, std::memory_order_acquire);
+        }
+    }
+
+    /// Lock-free: true when the region may hold a small download the CPU cannot read before it
+    /// is published, also when readback waits are skipped.
+    [[nodiscard]] bool AwaitsStrictDownload(DAddr addr, size_t size) const noexcept {
+        return strict_downloads.Any(addr, size);
+    }
+
+    /// Wait until every small download overlapping the exact byte range is published.
+    void WaitStrictDownload(DAddr addr, size_t size) const noexcept {
+        while (strict_downloads.Any(addr, size)) {
+            const u64 epoch = protected_download_epoch.load(std::memory_order_acquire);
+            bool hit;
+            {
+                std::scoped_lock lk{protected_downloads_mutex};
+                hit = strict_downloads.Overlaps(addr, size);
             }
             if (!hit) {
                 return;
@@ -840,6 +863,9 @@ private:
     // asynchronous download is published.
     std::deque<boost::container::small_vector<std::pair<DAddr, u64>, 4>> pending_protected_ranges;
     std::deque<bool> pending_read_cached_protected;
+    // Per committed download batch: the small copies kept unreadable by the CPU until
+    // publication when readback waits are skipped
+    std::deque<boost::container::small_vector<std::pair<DAddr, u64>, 4>> pending_strict_ranges;
     std::deque<bool> pending_unprotected_downloads;
     size_t unprotected_downloads = 0;
     bool pending_downloads_protected = true;
@@ -847,6 +873,8 @@ private:
     Common::OverlapRangeSet<DAddr> protected_downloads;
     VideoCommon::AtomicPageBits<34, 12> protected_download_pages;
     std::atomic<u64> protected_download_epoch{0};
+    /// Small downloads guest reads wait for, guarded by protected_downloads_mutex
+    VideoCommon::StrictDownloadSet strict_downloads;
     std::deque<std::pair<u64, u64>> incomplete_downloads;
     u64 incomplete_download_bytes = 0;
     /// GPU writes since their last download that the bitmap of written pages does not record

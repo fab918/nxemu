@@ -291,6 +291,9 @@ public:
 
     void WaitPendingResults(DAddr addr, u64 size);
     void WaitProtectedBufferDownloads(DAddr addr, u64 size);
+    /// Wait for the small readbacks in the range, also when readback waits are skipped: games
+    /// read a readback as soon as its fence signals.
+    void WaitStrictReadbacks(DAddr addr, u64 size);
 
     /// Notify rasterizer that any caches of the specified region should be flushed to Switch memory
     void FlushRegion(DAddr addr, u64 size);

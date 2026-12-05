@@ -1058,6 +1058,15 @@ void GPU::WaitProtectedBufferDownloads(DAddr addr, u64 size)
     impl->rasterizer->WaitProtectedBufferDownloads(addr, size);
 }
 
+void GPU::WaitStrictReadbacks(DAddr addr, u64 size)
+{
+    // Unbounded for the same reason as WaitProtectedBufferDownloads
+    if (impl->rasterizer->AwaitsStrictReadback(addr, size))
+    {
+        impl->rasterizer->WaitStrictReadbacks(addr, size);
+    }
+}
+
 bool GPU::OnNativeCPURead(DAddr addr, u64 size, bool shared_page)
 {
     if (shared_page)

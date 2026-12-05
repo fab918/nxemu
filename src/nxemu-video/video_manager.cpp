@@ -667,9 +667,13 @@ RasterizerDownloadArea VideoManager::HandleRasterizerDownload(const uint8_t * po
         const bool query_only = impl->m_gpuCore->IsReadCachedOnlyForQueryResults(address, size);
         // Fast readback publishes a query payload before the earlier results are written
         impl->m_gpuCore->WaitPendingResults(address, size);
-        // Buffer flush areas are preemptive: OnCPURead below won't wait for their downloads
+        // Buffer flush areas are preemptive: OnCPURead below won't wait for their downloads.
+        // When readback waits are skipped, only the small readbacks keep the CPU waiting: games
+        // read them as soon as their fence signals.
         if (!Settings::IsReadbackWaitSkipped()) {
             impl->m_gpuCore->WaitProtectedBufferDownloads(address, size);
+        } else {
+            impl->m_gpuCore->WaitStrictReadbacks(address, size);
         }
         if (area.startAddress <= address && end_address <= area.endAddress) [[likely]] {
             return;

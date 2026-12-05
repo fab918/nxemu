@@ -1005,7 +1005,18 @@ u64 RasterizerVulkan::ComputeWriteEpoch() {
 bool RasterizerVulkan::AwaitsProtectedDownload(DAddr addr, u64 size) {
     return (!Settings::IsReadbackWaitSkipped() &&
             buffer_cache.AwaitsProtectedDownload(addr, size)) ||
+           AwaitsStrictReadback(addr, size) ||
            query_cache.AwaitsProtectedResult(addr, size);
+}
+
+bool RasterizerVulkan::AwaitsStrictReadback(DAddr addr, u64 size) {
+    return buffer_cache.AwaitsStrictDownload(addr, size) ||
+           texture_cache.AwaitsStrictDownload(addr, size);
+}
+
+void RasterizerVulkan::WaitStrictReadbacks(DAddr addr, u64 size) {
+    buffer_cache.WaitStrictDownload(addr, size);
+    texture_cache.WaitStrictDownload(addr, size);
 }
 
 bool RasterizerVulkan::AwaitsProtectedBufferDownload(DAddr addr, u64 size) {
@@ -1058,7 +1069,9 @@ VideoCore::SharedPageAccess RasterizerVulkan::ObserveSharedPage(DAddr addr, u64 
             if (!buffer_cache.IsGpuModifiedRegionProtected(addr, size)) {
                 return VideoCore::SharedPageAccess::Flush;
             }
-            if (!Settings::IsReadbackWaitSkipped()) {
+            // Small readbacks stay unreadable until published, also when waits are skipped
+            if (!Settings::IsReadbackWaitSkipped() ||
+                buffer_cache.AwaitsStrictDownload(addr, size)) {
                 deferred = true;
             }
         }
