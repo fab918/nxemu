@@ -22,6 +22,11 @@
 #include <sched.h>
 #ifdef __linux__
 #include <sys/resource.h>
+#ifndef __ANDROID__
+#include <cstdint>
+#include <dlfcn.h>
+#include <sys/syscall.h>
+#endif
 #endif
 #endif
 #ifndef _WIN32
@@ -112,7 +117,23 @@ void SetCurrentThreadPriority(ThreadPriority new_priority) {
         nice_value = -12;
         break;
     }
-    setpriority(PRIO_PROCESS, 0, nice_value);
+    if (setpriority(PRIO_PROCESS, 0, nice_value) == 0 || nice_value >= 0) {
+        return;
+    }
+#ifndef __ANDROID__
+    // A normal user may not lower the nice value, so every thread would compete equally with
+    // other programs, such as a screen recorder. SDL can ask rtkit, or the desktop portal in a
+    // Flatpak, to do it. SDL is already loaded by the frontend: look it up instead of linking it.
+    using SetLinuxThreadPriority = bool (*)(std::int64_t, int, int);
+    static const auto set_priority = reinterpret_cast<SetLinuxThreadPriority>(
+        dlsym(RTLD_DEFAULT, "SDL_SetLinuxThreadPriorityAndPolicy"));
+    if (set_priority != nullptr) {
+        // SDL_THREAD_PRIORITY_HIGH (nice -10) or SDL_THREAD_PRIORITY_TIME_CRITICAL (the lowest
+        // nice value rtkit allows, -15 by default). SCHED_OTHER: no realtime scheduling.
+        const int sdl_priority = new_priority == ThreadPriority::High ? 2 : 3;
+        set_priority(static_cast<std::int64_t>(syscall(SYS_gettid)), sdl_priority, SCHED_OTHER);
+    }
+#endif
 }
 
 #else

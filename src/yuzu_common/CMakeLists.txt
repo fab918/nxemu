@@ -143,6 +143,11 @@ if (NOT WIN32)
   )
 endif()
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # SetCurrentThreadPriority looks up SDL with dlsym
+    target_link_libraries(yuzu_common PRIVATE ${CMAKE_DL_LIBS})
+endif()
+
 if(ANDROID)
     option(NXEMU_ENABLE_ANDROID_ADPF "Enable Android GPU and Vulkan worker performance hints" ON)
     if(NXEMU_ENABLE_ANDROID_ADPF)
