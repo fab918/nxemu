@@ -107,9 +107,9 @@ u32 RasterizerMetal::SelectAttachmentReads(const CompactStageInfo& fragment,
 }
 
 void RasterizerMetal::ConfigureGraphicsResources(
-    const GraphicsPipeline& pipeline, bool is_indexed,
+    GraphicsPipeline& pipeline, bool is_indexed,
     std::array<StageResources, NUM_PIPELINE_STAGES>& out, bool descriptors_synced,
-    VtgStageBindings* vtg_bindings) {
+    VtgStageBindings* vtg_bindings, GraphicsPipeline** out_pipeline) {
     using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 
     const bool via_header_index = ir_draw->resource_tables->linked_samplers != 0;
@@ -234,6 +234,11 @@ void RasterizerMetal::ConfigureGraphicsResources(
         }
     }
     if (reused_published_textures) {
+        if (out_pipeline != nullptr && pipeline.HasNumericTypeBindings()) [[unlikely]] {
+            if (GraphicsPipeline* const active = pipeline.ActiveNumericVariant()) {
+                *out_pipeline = active;
+            }
+        }
         const GraphicsPipeline::PublishedHandles& pub = *pipeline.GetPublishedHandles();
         samplers.assign(pub.samplers.begin(), pub.samplers.end());
         stage_view_end = pub.stage_view_end;
@@ -320,7 +325,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
                 }
                 if (metal_index != VERTEX_STAGE && desc.count >= 64 &&
                     desc.count <= MAX_CACHED_ARRAY_COUNT && desc.sources.empty() &&
-                    !desc.has_index_cbuf) {
+                    !desc.has_index_cbuf && !pipeline.HasNumericTypeBindings()) {
                     const std::optional<Bound> primary = bind(desc.cbuf_index, desc.count);
                     const u64 needed_bytes =
                         static_cast<u64>(desc.count - 1u) * desc.stride + sizeof(u32);
@@ -469,6 +474,16 @@ void RasterizerMetal::ConfigureGraphicsResources(
                 }
                 targets_changed = false;
                 m_texture_cache.FillGraphicsImageViews<true>(std::span(views.data(), views.size()));
+            }
+        }
+        if (out_pipeline != nullptr && pipeline.HasNumericTypeBindings()) [[unlikely]] {
+            *out_pipeline = pipeline.ResolveNumericVariant(
+                std::span<const VideoCommon::ImageViewInOut>(views.data(), views.size()),
+                [&](VideoCommon::ImageViewId id) noexcept {
+                    return m_texture_cache.GetImageView(id).format;
+                });
+            if (*out_pipeline == nullptr) {
+                return;
             }
         }
     }

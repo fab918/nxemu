@@ -31,6 +31,12 @@ public:
     ++sample_reads;
     return bound_samples;
   }
+  TextureNumericType bound_numeric{};
+  unsigned numeric_reads{};
+  TextureNumericType ReadTextureNumericType(u32) override {
+    ++numeric_reads;
+    return bound_numeric;
+  }
   u64 ReadInstruction(u32) override { return 0; }
   u32 ReadCbufValue(u32, u32) override { return 0; }
   u32 ReadCbufSize(u32) override { return cbuf_size; }
@@ -185,6 +191,84 @@ void CheckSamples(const char *name, SamplesUse use, u32 bound_samples,
     std::fprintf(stderr, "FAIL: %s: multisampled %d (expected %d), reads %u\n",
                  name, multisampled, expected, reads);
   }
+}
+
+enum class TexelUse { Raw, Float, FloatThenRaw, RawDepth };
+
+// The numeric type a fetched or sampled texture is declared with.
+void CheckNumeric(const char *name, TexelUse use, TextureType type,
+                  TextureNumericType bound, TextureNumericType expected,
+                  unsigned expected_reads) {
+  ObjectPool<IR::Inst> pool;
+  IR::Block block{pool};
+  IR::IREmitter ir{block};
+  ir.Prologue();
+  const IR::Value handle{ir.Imm32(QUERIED_HANDLE)};
+  IR::TextureInstInfo flags{};
+  flags.type.Assign(type);
+  flags.is_depth.Assign(use == TexelUse::RawDepth ? 1 : 0);
+  const auto fetch{[&] {
+    const IR::Value coords{type == TextureType::Buffer
+                               ? IR::Value{ir.Imm32(0)}
+                               : ir.CompositeConstruct(ir.Imm32(0), ir.Imm32(0))};
+    return ir.ImageFetch(handle, coords, {}, ir.Imm32(0), {}, flags);
+  }};
+  if (use == TexelUse::Float || use == TexelUse::FloatThenRaw) {
+    const IR::F32 texel{ir.CompositeExtract(fetch(), 0)};
+    (void)ir.FPAdd(texel, texel);
+  }
+  if (use != TexelUse::Float)
+    (void)ir.BitCast<IR::U32>(IR::F32{ir.CompositeExtract(fetch(), 1)});
+  ir.Epilogue();
+  IR::Program program{};
+  program.stage = Stage::Fragment;
+  program.blocks = {&block};
+  program.post_order_blocks = {&block};
+  program.syntax_list = {
+      {.data = {.block = &block}, .type = IR::AbstractSyntaxNode::Type::Block},
+      {.type = IR::AbstractSyntaxNode::Type::Return},
+  };
+  ::Environment env{type};
+  env.bound_numeric = bound;
+  HostTranslateInfo host{};
+  host.support_separate_sampler = true;
+  host.support_snorm_render_buffer = true;
+  Optimization::TexturePass(env, program, host);
+  const Info &info{program.info};
+  const size_t count{info.texture_descriptors.size() +
+                     info.texture_buffer_descriptors.size()};
+  const TextureNumericType declared{
+      type == TextureType::Buffer
+          ? info.texture_buffer_descriptors.at(0).numeric_type
+          : info.texture_descriptors.at(0).numeric_type};
+  const bool from_binding{
+      type == TextureType::Buffer
+          ? info.texture_buffer_descriptors.at(0).numeric_type_from_binding
+          : info.texture_descriptors.at(0).numeric_type_from_binding};
+  const bool expected_from_binding{expected_reads != 0};
+  if (count != 1 || declared != expected || env.numeric_reads != expected_reads ||
+      from_binding != expected_from_binding) {
+    ++failures;
+    std::fprintf(stderr, "FAIL: %s: %zu textures, numeric type %u, from_binding %u, %u reads\n",
+                 name, count, static_cast<u32>(declared), static_cast<u32>(from_binding),
+                 env.numeric_reads);
+  }
+}
+
+void CheckNumericTypes() {
+  using enum TextureNumericType;
+  for (const TextureType type : {TextureType::Color2D, TextureType::Buffer}) {
+    CheckNumeric("raw unsigned", TexelUse::Raw, type, UnsignedInt, UnsignedInt, 1);
+    CheckNumeric("raw signed", TexelUse::Raw, type, SignedInt, SignedInt, 1);
+    CheckNumeric("raw bits of a float texture", TexelUse::Raw, type,
+                 TextureNumericType::Float, TextureNumericType::Float, 1);
+    CheckNumeric("float operations never ask", TexelUse::Float, type,
+                 UnsignedInt, TextureNumericType::Float, 0);
+    CheckNumeric("accesses share the integer type", TexelUse::FloatThenRaw,
+                 type, UnsignedInt, UnsignedInt, 1);
+  }
+  CheckNumeric("depth stays float", TexelUse::RawDepth, TextureType::Color2D,
+               UnsignedInt, TextureNumericType::Float, 0);
 }
 
 u32 Evaluate(IR::Value value, u32 lane) {
@@ -353,6 +437,7 @@ void CheckScreenPhi(bool inverse, bool independent, bool expect_local, bool grad
 }
 
 int main() {
+  CheckNumericTypes();
   CheckScreenPhi(true, false, true);
   CheckScreenPhi(true, false, false, true);
   CheckScreenPhi(false, false, false);

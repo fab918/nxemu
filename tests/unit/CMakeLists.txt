@@ -793,6 +793,14 @@ target_include_directories(test_texture_query_type PRIVATE "${CMAKE_SOURCE_DIR}/
 target_link_libraries(test_texture_query_type PRIVATE nxemu_test_support)
 nxemu_unit_test(test_texture_query_type LINUX)
 
+add_executable(test_numeric_type_variants texture_query_type/numeric_variants.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/surface.cpp")
+target_include_directories(test_numeric_type_variants PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_numeric_type_variants PRIVATE nxemu_test_support)
+nxemu_unit_test(test_numeric_type_variants LINUX)
+
 # Differential tests execute the production DMA and Maxwell register methods.
 set(_gpu_commands_generated "${CMAKE_CURRENT_BINARY_DIR}/gpu_commands")
 add_custom_command(
