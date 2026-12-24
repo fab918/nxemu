@@ -104,6 +104,7 @@ bool ShaderCache::RefreshStages(std::array<uint64_t, 6>& unique_hashes) {
     }
     stage_engine = maxwell3d;
     stage_sources = sources;
+    stages_write_memory = false;
     for (size_t index = 0; index < NUM_PROGRAMS; ++index) {
         if ((enabled_mask & (1U << index)) == 0) {
             shader_infos[index] = nullptr;
@@ -135,6 +136,7 @@ bool ShaderCache::RefreshStages(std::array<uint64_t, 6>& unique_hashes) {
         }
         shader_infos[index] = shader_info;
         unique_hashes[index] = shader_info->unique_hash;
+        stages_write_memory |= shader_info->writes_memory;
     }
     last_shaders_valid = true;
     return true;
@@ -334,6 +336,9 @@ const ShaderInfo* ShaderCache::MakeShaderInfo(GenericEnvironment& env, DAddr cpu
     info->code = env.ShareCachedCode(info->size_bytes);
     if (env.ShaderStage() == Shader::Stage::VertexB) {
         info->vertex_input_type_mask = DeclaredInputTypeMask(env.SPH());
+    }
+    if (env.ShaderStage() != Shader::Stage::Compute) {
+        info->writes_memory = env.SPH().common0.does_global_store != 0;
     }
     Register(std::move(info), cpu_addr, size_bytes);
     return result;

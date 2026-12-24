@@ -44,6 +44,8 @@ struct ShaderInfo {
     /// Vertex B programs: the attribute types the draw key keeps (DeclaredInputTypeMask), made once
     /// here so each draw masks with one AND; all bits for other stages, which masks nothing
     uint64_t vertex_input_type_mask{~0ULL};
+    /// Graphics programs that write buffers or images, on top of their outputs
+    bool writes_memory{};
 };
 
 class ShaderCache : public VideoCommon::ChannelSetupCaches<VideoCommon::ChannelInfo> {
@@ -116,6 +118,8 @@ protected:
     /// Channel the stages were looked up for: its Shaders flag knows nothing of the others
     const Tegra::Engines::Maxwell3D* stage_engine{};
     bool last_shaders_valid = false;
+    /// Whether a stage RefreshStages looked up writes memory: later draws can read what it wrote
+    bool stages_write_memory = false;
     /// Set when shaders are removed: shader_infos may point to freed shaders
     std::atomic<bool> shader_infos_stale{false};
 
