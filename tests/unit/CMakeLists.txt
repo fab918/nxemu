@@ -345,6 +345,11 @@ target_include_directories(test_lock_order PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_lock_order PRIVATE common Threads::Threads)
 nxemu_unit_test(test_lock_order LINUX)
 
+add_executable(test_process_barrier process_barrier/process_barrier.cpp)
+target_include_directories(test_process_barrier PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_process_barrier PRIVATE common Threads::Threads)
+nxemu_unit_test(test_process_barrier LINUX)
+
 add_executable(test_query_fences query_fences/fences.cpp
     "${CMAKE_SOURCE_DIR}/src/common/spin_lock.cpp")
 target_include_directories(test_query_fences BEFORE PRIVATE
