@@ -144,7 +144,7 @@ RasterizerVulkan::RasterizerVulkan(Core::Frontend::EmuWindow& emu_window_, Tegra
                      render_pass_cache, buffer_cache, texture_cache, gpu.ShaderNotify(),
                      staging_pool),
       accelerate_dma(buffer_cache, texture_cache, scheduler),
-      fence_manager(*this, gpu, texture_cache, buffer_cache, query_cache, device, scheduler) {
+      fence_manager(*this, gpu, texture_cache, buffer_cache, query_cache, scheduler) {
     state_tracker.Configure(pipeline_cache.Features());
     scheduler.SetQueryCache(query_cache);
     pipeline_cache.SetBeforeBlockingLookup([this] { ReleaseDrawLocks(); });
@@ -157,7 +157,6 @@ RasterizerVulkan::RasterizerVulkan(Core::Frontend::EmuWindow& emu_window_, Tegra
         });
     texture_cache.SetLifetimeManager(&lifetime_manager);
     buffer_cache.SetLifetimeManager(&lifetime_manager);
-    fence_manager.SetLifetimeManager(&lifetime_manager);
     texture_cache.SetCoherenceManager(&coherence_manager, coherence_mode);
     query_cache.SetCoherenceManager(&coherence_manager);
     if (coherence_mode != VideoCommon::Coherence::ManagerMode::Off ||
@@ -1682,7 +1681,6 @@ void RasterizerVulkan::TickFrame() {
         }
         deps.RecordFrameSample();
     }
-    fence_manager.TickFrame();
     staging_pool.TickFrame();
     query_cache.ReleaseIdleResultPages();
     {

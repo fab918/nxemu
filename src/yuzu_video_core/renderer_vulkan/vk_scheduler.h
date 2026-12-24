@@ -54,6 +54,16 @@ public:
     u64 Flush(VkSemaphore signal_semaphore = nullptr, VkSemaphore wait_semaphore = nullptr,
               std::optional<std::chrono::nanoseconds> frame_budget = std::nullopt);
 
+    /// Submits the recorded work and returns the tick that covers it. With nothing recorded since
+    /// the last submission, that one covers all prior work: no empty command buffer is submitted.
+    [[nodiscard]] u64 SubmitForFence() {
+        const u64 current = CurrentTick();
+        if (!HasRecordedWork() && current > 1) {
+            return current - 1;
+        }
+        return Flush();
+    }
+
     /// Sends the current execution context to the GPU and waits for it to complete.
     void Finish(VkSemaphore signal_semaphore = nullptr, VkSemaphore wait_semaphore = nullptr);
 

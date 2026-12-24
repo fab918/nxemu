@@ -170,6 +170,12 @@ public:
     /// ordered behind this submission and not just recorded before it. signalDrawable is why.
     u64 Flush(std::function<void()> after_commit = {});
 
+    /// Submits the recorded work and returns the tick that covers it. Always the tick Flush()
+    /// hands back: one sampled before it can be taken by the flush of another thread.
+    [[nodiscard]] u64 SubmitForFence() {
+        return Flush();
+    }
+
     /// Flushes now when no render pass is open, otherwise at the end of the open one: a
     /// submission boundary inside a pass stores and reloads every attachment on a tiler.
     void FlushAtPassBoundary();

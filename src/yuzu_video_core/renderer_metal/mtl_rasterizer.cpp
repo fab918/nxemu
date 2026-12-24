@@ -223,7 +223,6 @@ RasterizerMetal::RasterizerMetal(Tegra::GPU& gpu, Tegra::MaxwellDeviceMemoryMana
         });
     m_texture_cache.SetLifetimeManager(&m_lifetime_manager);
     m_buffer_cache.SetLifetimeManager(&m_lifetime_manager);
-    m_fence_manager.SetLifetimeManager(&m_lifetime_manager);
     m_texture_cache.SetCoherenceManager(&m_coherence_manager, m_coherence_mode);
     if (m_coherence_mode != VideoCommon::Coherence::ManagerMode::Off ||
         m_coherence_manager.DependenciesEnabled()) {
@@ -2765,7 +2764,6 @@ void RasterizerMetal::TickFrame() {
         }
         deps.RecordFrameSample();
     }
-    m_fence_manager.TickFrame();
     // Required, or the bucketed staging cache holds its high-water mark for the
     // rest of the session - every converted index buffer takes one.
     m_staging_pool.TickFrame();

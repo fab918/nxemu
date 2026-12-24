@@ -3282,12 +3282,6 @@ void TextureCache<P>::ReleaseDownloadProtection() {
 }
 
 template <class P>
-bool TextureCache<P>::ShouldWaitAsyncFlushes() const noexcept
-{
-    return !committed_downloads.empty() && !committed_downloads.front().empty();
-}
-
-template <class P>
 void TextureCache<P>::DeduplicateDownloads()
 {
     if constexpr (!IMPLEMENTS_ASYNC_DOWNLOADS)

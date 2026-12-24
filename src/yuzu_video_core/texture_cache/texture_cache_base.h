@@ -629,9 +629,6 @@ public:
     /// Return true when there are uncommitted images to be downloaded
     [[nodiscard]] bool HasUncommittedFlushes() const noexcept;
 
-    /// Return true when the caller should wait for async downloads
-    [[nodiscard]] bool ShouldWaitAsyncFlushes() const noexcept;
-
     /// Return true when the last committed downloads could be read by the CPU before they are
     /// published
     [[nodiscard]] bool LastCommitUnprotected() const noexcept {

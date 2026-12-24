@@ -127,8 +127,6 @@ public:
     bool HasUncommittedFlushes() const;
     bool HasUnfencedReports() const;
 
-    bool ShouldWaitAsyncFlushes();
-
     void PopAsyncFlushes();
 
     void NotifySegment(bool resume);

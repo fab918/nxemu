@@ -1345,11 +1345,6 @@ void BufferCache<P>::AccumulateFlushes() {
 }
 
 template <class P>
-bool BufferCache<P>::ShouldWaitAsyncFlushes() const noexcept {
-    return (!async_buffers.empty() && async_buffers.front().has_value());
-}
-
-template <class P>
 void BufferCache<P>::CommitAsyncFlushesHigh() {
     AccumulateFlushes();
     // Covers buffer and query readbacks only. Where read faults don't wait for image downloads,

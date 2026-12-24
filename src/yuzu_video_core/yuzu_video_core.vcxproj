@@ -407,7 +407,6 @@
     <ClCompile Include="renderer_vulkan\vk_display.cpp" />
     <ClCompile Include="renderer_vulkan\vk_draw_state.cpp" />
     <ClCompile Include="renderer_vulkan\vk_draw_verify.cpp" />
-    <ClCompile Include="renderer_vulkan\vk_fence_manager.cpp" />
     <ClCompile Include="renderer_vulkan\vk_gpu_timer.cpp" />
     <ClCompile Include="renderer_vulkan\vk_graphics_pipeline.cpp" />
     <ClCompile Include="renderer_vulkan\vk_master_semaphore.cpp" />
