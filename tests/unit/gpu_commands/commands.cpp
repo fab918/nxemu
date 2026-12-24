@@ -46,8 +46,6 @@ struct Memory {
   }
 };
 struct IrFrontend {
-  VideoCommon::IR::KindMask written{};
-  void MarkWritten(VideoCommon::IR::KindMask kinds) { written |= kinds; }
   void Apply(const u32 *, size_t) {}
 };
 struct Draw {

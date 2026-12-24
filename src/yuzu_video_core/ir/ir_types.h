@@ -590,7 +590,7 @@ static_assert(std::tuple_size_v<BlockTypes> == NumBlockKinds);
 using KindMask = std::uint16_t;
 constexpr KindMask AllKinds = (1U << NumBlockKinds) - 1;
 /// Bit of RegisterUse set on plain IR registers that no GPU-thread consumer reads from
-/// Maxwell3D::regs outside verify/stress/capture/probe/recipe paths.
+/// Maxwell3D::regs outside verify and capture paths.
 constexpr KindMask IrOnlyBit = 0x1000;
 static_assert((AllKinds & IrOnlyBit) == 0);
 constexpr KindMask KindBit(BlockKind kind) {
@@ -638,19 +638,6 @@ constexpr std::uint32_t AttributesOf(RegisterUse uses) {
 }
 static_assert(AttributesOf(UseOfAttribute(0) | UseOfAttribute(31)) == 0xC0000003 &&
               AttributesOf(AllUses) == ~0U && BuffersOf(AllUses) == ~0U);
-
-/// For a writer that only knows the kinds
-constexpr RegisterUse UsesOf(KindMask kinds) {
-    RegisterUse uses = kinds;
-    if ((kinds & KindBit(BlockKind::VertexBuffers)) != 0) {
-        uses |= RegisterUse{~0U} << UseBuffersShift;
-    }
-    if ((kinds & KindBit(BlockKind::VertexInput)) != 0) {
-        uses |= ~RegisterUse{0} << UseAttributesShift;
-    }
-    return uses;
-}
-static_assert(UsesOf(AllKinds) == AllUses);
 
 /// Blocks are compared and copied as bytes
 template <typename T>

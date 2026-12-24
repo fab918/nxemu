@@ -167,7 +167,7 @@ void Maxwell3D::InitializeUndeclaredMethods()
 
     dirty.ir_uses_table = VideoCommon::IR::RegisterUses();
     dirty.allow_drop_ir_regs = VideoCommon::IR::GetMode() != VideoCommon::IR::Mode::Verify &&
-                               !VideoCommon::IR::Stress() && SplitVerifyFile() == nullptr;
+                               SplitVerifyFile() == nullptr;
     dirty.UpdateRegisterEffects();
 }
 
@@ -415,7 +415,6 @@ void Maxwell3D::RefreshParametersImpl(const std::vector<std::pair<GPUVAddr, size
 
 u32 Maxwell3D::GetMaxCurrentVertices()
 {
-    draw_manager->IrFrontend().Update();
     const VideoCommon::IR::DrawBlocks & blocks = draw_manager->IrFrontend().Blocks();
     const VideoCommon::IR::VertexBuffersBlock & buffers = *blocks.vertex_buffers;
     const VideoCommon::IR::VertexInputBlock & input = *blocks.vertex_input;
@@ -1169,21 +1168,13 @@ void Maxwell3D::FrontHLEMacro(CachedMacro * program, const std::vector<u32> & pa
 void Maxwell3D::EmitIrBlocks()
 {
     static_assert(StreamBlocks == VideoCommon::IR::StreamKindBlocks);
-    // A kind with a stale register is unknown here: the GPU thread builds it from its own
-    VideoCommon::IR::RegisterUse unknown = 0;
-    for (u32 i = 0; i < stale_count; ++i)
-    {
-        unknown |= ir_uses[stale_regs[i]];
-    }
-    unknown &= VideoCommon::IR::AllKinds;
     const VideoCommon::IR::RegisterUse dirty = ir_dirty;
     ir_dirty = 0;
     // ir_draw_queued stays: an instanced draw queued before these blocks is still pending until
     // the end of the next macro runs it, and registers written after this point must reach it
     stream_run_open = false;
-    ir_decode->Emit(front_regs,
-                    static_cast<VideoCommon::IR::KindMask>(dirty & ~unknown & VideoCommon::IR::AllKinds),
-                    static_cast<VideoCommon::IR::KindMask>(dirty & unknown), dirty, stream);
+    ir_decode->Emit(front_regs, static_cast<VideoCommon::IR::KindMask>(dirty & VideoCommon::IR::AllKinds),
+                    dirty, stream);
 }
 
 void Maxwell3D::MarkIrKnown(std::span<const u32> registers)
@@ -1284,9 +1275,8 @@ void Maxwell3D::MarkStale(std::span<const u32> registers)
     {
         if (dirty.ir_uses_table != nullptr)
         {
-            // Stale registers can force GPU-thread IR rebuilds from regs; never mark an elided
-            // IR-only register stale.
-            ASSERT((dirty.ir_uses_table[reg] & VideoCommon::IR::IrOnlyBit) == 0);
+            // Decode builds every block: it knows all the registers they are made of
+            ASSERT((dirty.ir_uses_table[reg] & VideoCommon::IR::AllKinds) == 0);
         }
         if (IsStale(reg))
         {

@@ -938,7 +938,7 @@ std::uint32_t RandomValueForRegister(std::size_t reg, std::uint32_t current, std
 }
 
 /// Runs the real DecodeFrontend, WordStream and MaxwellFrontend across randomized register writes,
-/// partial updates, stale/unknown kinds, HLE GPU-side writes, resets, and direct/indirect draws.
+/// partial updates, resets, and direct/indirect draws.
 void TestFrontendFuzz() {
     const RegisterUseTable decode_uses = DecodeRegisterUses();
     const RegisterUse* const raw_uses = RegisterUses();
@@ -968,21 +968,7 @@ void TestFrontendFuzz() {
     stream.Grow(4096);
 
     RegisterUse ir_dirty = AllUses;
-    std::vector<std::size_t> stale_regs;
     std::mt19937 random{0xC0FFEE42U};
-
-    const auto is_stale = [&](std::size_t reg) {
-        return std::find(stale_regs.begin(), stale_regs.end(), reg) != stale_regs.end();
-    };
-    const auto clear_stale = [&](std::size_t reg) {
-        const std::vector<std::size_t>::iterator it =
-            std::find(stale_regs.begin(), stale_regs.end(), reg);
-        if (it != stale_regs.end()) {
-            stale_regs.erase(it);
-            return true;
-        }
-        return false;
-    };
 
     BlockTypes previous_blocks{};
     bool have_previous = false;
@@ -1005,7 +991,6 @@ void TestFrontendFuzz() {
             decode.Reset();
             frontend.Reset();
             ir_dirty = AllUses;
-            stale_regs.clear();
             std::memcpy(static_cast<void*>(front_regs.get()),
                         static_cast<const void*>(gpu_regs.get()), sizeof(Regs));
             have_previous = false;
@@ -1020,52 +1005,20 @@ void TestFrontendFuzz() {
                                     : ir_regs[random() % ir_regs.size()];
             const std::uint32_t value =
                 RandomValueForRegister(reg, front_regs->reg_array[reg], random);
-            const bool was_stale = clear_stale(reg);
-            if (front_regs->reg_array[reg] != value || was_stale) {
+            if (front_regs->reg_array[reg] != value) {
                 front_regs->reg_array[reg] = value;
                 gpu_regs->reg_array[reg] = value;
                 ir_dirty |= decode_uses[reg] & AllUses;
             }
         }
 
-        // Occasional HLE macro mutating GPU-side registers directly
-        if (random() % 9 == 0) {
-            KindMask written_kinds = 0;
-            const std::uint32_t muts = 1 + (random() % 3);
-            for (std::uint32_t m = 0; m < muts; ++m) {
-                const std::size_t reg = ir_regs[random() % ir_regs.size()];
-                const std::uint32_t value =
-                    RandomValueForRegister(reg, gpu_regs->reg_array[reg], random);
-                gpu_regs->reg_array[reg] = value;
-                written_kinds |= static_cast<KindMask>(raw_uses[reg] & AllKinds);
-                if (!is_stale(reg)) {
-                    stale_regs.push_back(reg);
-                }
-            }
-            frontend.MarkWritten(written_kinds);
-        }
-
-        // Occasional SyncStaleRegisters (decode reads back stale registers from GPU)
-        if (!stale_regs.empty() && random() % 7 == 0) {
-            for (const std::size_t reg : stale_regs) {
-                front_regs->reg_array[reg] = gpu_regs->reg_array[reg];
-                ir_dirty |= decode_uses[reg] & AllUses;
-            }
-            stale_regs.clear();
-        }
-
         // Emit IR blocks into the stream and apply them on the GPU side
-        KindMask unknown = 0;
-        for (const std::size_t reg : stale_regs) {
-            unknown |= static_cast<KindMask>(decode_uses[reg] & AllKinds);
-        }
-        const KindMask build = static_cast<KindMask>(ir_dirty & ~unknown & AllKinds);
-        const KindMask unk_dirty = static_cast<KindMask>(ir_dirty & unknown);
         const RegisterUse written = ir_dirty;
         ir_dirty = 0;
 
         stream.Clear();
-        const bool emitted = decode.Emit(*front_regs, build, unk_dirty, written, stream);
+        const bool emitted =
+            decode.Emit(*front_regs, static_cast<KindMask>(written & AllKinds), written, stream);
         if (emitted) {
             const std::uint32_t header = stream.Data()[0];
             const std::uint32_t count = header >> 8;
@@ -1164,6 +1117,12 @@ void TestInlineIndicesAndMultiChannel() {
     regs->zeta.format = Tegra::DepthFormat::Z32_FLOAT;
     MaxwellFrontend ch_a{*regs};
     MaxwellFrontend ch_b{*regs};
+    for (MaxwellFrontend* const channel : {&ch_a, &ch_b}) {
+        DecodeFrontend decode{channel->Programs()};
+        Tegra::Engines::WordStream stream;
+        decode.Emit(*regs, AllKinds, AllUses, stream);
+        channel->Apply(stream.Data() + 1, stream.Data()[0] >> 8);
+    }
 
     Tegra::Engines::DrawManager::State draw{};
     draw.topology = Regs::PrimitiveTopology::Triangles;
@@ -1257,16 +1216,15 @@ void TestIrOnlyAndHelpers() {
               (uses[MAXWELL3D_REG_INDEX(vertex_attrib_format)] & IrOnlyBit) != 0 &&
               (uses[MAXWELL3D_REG_INDEX(viewport_transform)] & IrOnlyBit) != 0 &&
               (uses[MAXWELL3D_REG_INDEX(depth_test_enable)] & IrOnlyBit) != 0 &&
-              (uses[MAXWELL3D_REG_INDEX(blend)] & IrOnlyBit) != 0,
+              (uses[MAXWELL3D_REG_INDEX(blend)] & IrOnlyBit) != 0 &&
+              (uses[MAXWELL3D_REG_INDEX(pipelines)] & IrOnlyBit) != 0 &&
+              (uses[MAXWELL3D_REG_INDEX(program_region)] & IrOnlyBit) != 0,
           "plain IR-only registers have IrOnlyBit set");
-    Check((uses[MAXWELL3D_REG_INDEX(pipelines)] & IrOnlyBit) == 0 &&
-              (uses[MAXWELL3D_REG_INDEX(program_region)] & IrOnlyBit) == 0 &&
-              (uses[MAXWELL3D_REG_INDEX(transform_feedback_enabled)] & IrOnlyBit) == 0 &&
+    Check((uses[MAXWELL3D_REG_INDEX(transform_feedback_enabled)] & IrOnlyBit) == 0 &&
               (uses[MAXWELL3D_REG_INDEX(window_origin)] & IrOnlyBit) == 0 &&
               (uses[MAXWELL3D_REG_INDEX(surface_clip)] & IrOnlyBit) == 0 &&
-              (uses[MAXWELL3D_REG_INDEX(rt_control)] & IrOnlyBit) == 0 &&
-              (uses[MAXWELL3D_REG_INDEX(conservative_raster_enable)] & IrOnlyBit) == 0,
-          "GPU-thread-read and HLE-written registers do not have IrOnlyBit set");
+              (uses[MAXWELL3D_REG_INDEX(rt_control)] & IrOnlyBit) == 0,
+          "GPU-thread-read registers do not have IrOnlyBit set");
     for (std::size_t i = 0; i < Regs::NumRenderTargets; ++i) {
         const std::size_t depth =
             MAXWELL3D_REG_INDEX(rt) +
