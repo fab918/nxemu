@@ -10,6 +10,7 @@
 #include <mutex>
 
 #include "yuzu_common/common_types.h"
+#include "yuzu_video_core/lock_order.h"
 
 namespace VideoCommon::Coherence {
 
@@ -75,7 +76,7 @@ private:
         u64 serial{}; ///< 0 when unused
     };
 
-    mutable std::mutex mutex;
+    mutable Common::NamedMutex mutex{"guest readbacks"};
     std::array<Entry, Capacity> entries{};
     size_t newest{};
     u64 forgotten{};

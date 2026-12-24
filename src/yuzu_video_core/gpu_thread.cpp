@@ -18,6 +18,7 @@
 #include "yuzu_video_core/dma_pusher.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/gpu_thread.h"
+#include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/renderer_base.h"
 #include "yuzu_video_core/textures/unswizzle_workers.h"
 #include "video_settings.h"
@@ -175,6 +176,7 @@ void BackQueue::WaitIdle() {
     if (!threaded) {
         return;
     }
+    Common::LockOrder::Wait(this, Common::LockOrder::GpuExecution);
     // Only the decode thread pushes, and the other callers hold the decode mutex
     const u64 target = pushed_spin.load(std::memory_order_relaxed);
     auto idle = [this, target] { return done_spin.load(std::memory_order_acquire) >= target; };

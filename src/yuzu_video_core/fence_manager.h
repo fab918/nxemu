@@ -27,6 +27,7 @@
 #include "video_settings.h"
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
 #include "yuzu_video_core/android/performance_hint.h"
+#include "yuzu_video_core/lock_order.h"
 #endif
 
 namespace VideoCommon {
@@ -126,6 +127,7 @@ public:
 
     // Explicit synchronization remains blocking at every GPU accuracy level.
     void WaitForFence() {
+        Common::LockOrder::Wait(this, Common::LockOrder::FenceThread);
         // Fence submission has one GPU-thread producer; keep its waiter alive through notify_one.
         wait_finished.store(false, std::memory_order_relaxed);
 
@@ -280,6 +282,7 @@ private:
                 queue.pop_front();
                 fence_in_flight = true;
             }
+            const Common::LockOrder::Role role{this, Common::LockOrder::FenceThread};
             if (!current.fence.is_stub) {
                 scheduler.Wait(current.fence.tick);
             }

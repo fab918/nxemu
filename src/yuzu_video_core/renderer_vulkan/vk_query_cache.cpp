@@ -22,6 +22,7 @@
 #include "yuzu_video_core/rasterizer_interface.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pass.h"
+#include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/renderer_vulkan/vk_query_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_query_copy.h"
 #include "yuzu_video_core/renderer_vulkan/vk_resource_pool.h"
@@ -659,7 +660,7 @@ private:
     VideoCommon::HostQueryBase* current_query;
     bool has_started{};
     bool counter_enabled{};
-    std::mutex flush_guard;
+    Common::NamedMutex flush_guard{"query stream flushes"};
 
     std::unique_ptr<QueriesPrefixScanPass> queries_prefix_scan_pass;
 };
@@ -1128,7 +1129,7 @@ private:
     std::deque<StagingBufferRef> download_buffers;
     std::deque<std::vector<size_t>> pending_flush_sets;
     std::vector<StagingBufferRef> free_queue;
-    std::mutex flush_guard;
+    Common::NamedMutex flush_guard{"query stream flushes"};
 
     // state machine
     bool has_started{};
@@ -1310,7 +1311,7 @@ private:
     // flush levels
     std::vector<size_t> pending_flush_queries;
     std::deque<std::vector<size_t>> pending_flush_sets;
-    std::mutex flush_guard;
+    Common::NamedMutex flush_guard{"query stream flushes"};
 };
 
 } // namespace

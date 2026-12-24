@@ -22,6 +22,7 @@
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
+#include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/query_cache/bank_base.h"
 #include "yuzu_video_core/query_cache/query_base.h"
@@ -189,9 +190,9 @@ struct QueryCacheBase<Traits>::QueryCacheBaseImpl {
     Tegra::GPU& gpu;
     std::array<StreamerInterface*, static_cast<size_t>(QueryType::MaxQueryTypes)> streamers;
     u64 streamer_mask;
-    std::mutex flush_guard;
+    Common::NamedMutex flush_guard{"query flushes"};
     std::deque<u64> flushes_pending;
-    std::mutex unregister_mutex;
+    Common::NamedMutex unregister_mutex{"query unregister"};
     std::vector<QueryCacheBase<Traits>::QueryLocation> pending_unregister;
     /// Reports UnregisterPending took from pending_unregister, kept to reuse its storage.
     std::vector<QueryCacheBase<Traits>::QueryLocation> unregistering;
@@ -201,7 +202,7 @@ struct QueryCacheBase<Traits>::QueryCacheBaseImpl {
         page_overflow;
     // Serializes guest RAM writebacks on GPUFencingThread with InvalidateRegion barriers and
     // conflicting fast_payload publications. Never acquired by CounterReport on the normal hot path.
-    std::mutex writeback_mutex;
+    Common::NamedMutex writeback_mutex{"query writeback"};
     // Active InvalidateRegion barriers waiting for writeback_mutex (closes concurrent-invalidator
     // race without taking writeback_mutex on non-query invalidations).
     std::atomic<u32> pending_invalidate_barriers{};

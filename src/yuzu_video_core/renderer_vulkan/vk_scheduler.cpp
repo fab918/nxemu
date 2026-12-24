@@ -27,6 +27,7 @@
 #include "video_settings.h"
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_ADPF)
 #include "yuzu_video_core/android/performance_hint.h"
+#include "yuzu_video_core/lock_order.h"
 #endif
 
 namespace Vulkan {
@@ -90,6 +91,8 @@ void Scheduler::WaitWorker() {
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
     const Common::Android::PerformanceHintWait hint_wait;
 #endif
+
+    Common::LockOrder::Wait(this, Common::LockOrder::Recorder);
 
     // Ensure the queue is drained.
     {
@@ -318,6 +321,7 @@ void Scheduler::WorkerThread(std::stop_token stop_token) {
             // the queue lock goes out of scope. This allows us to force execution
             // to complete in the next step.
             std::exchange(lk, std::unique_lock{execution_mutex});
+            const Common::LockOrder::Role role{this, Common::LockOrder::Recorder};
 
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_ADPF)
             frame_budget = work->frame_budget;

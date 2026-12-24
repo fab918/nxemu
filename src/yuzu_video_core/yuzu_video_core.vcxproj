@@ -71,6 +71,7 @@
     <ClInclude Include="range_map.h" />
     <ClInclude Include="range_mutex.h" />
     <ClInclude Include="recursive_mutex.h" />
+    <ClInclude Include="lock_order.h" />
     <ClInclude Include="shader_profile_export.h" />
     <ClInclude Include="shader_profile_discovery.h" />
     <ClInclude Include="shader_profile_harvest.h" />
@@ -363,6 +364,7 @@
     <ClCompile Include="macro\macro_interpreter.cpp" />
     <ClCompile Include="macro\macro_jit_x64.cpp" />
     <ClCompile Include="memory_manager.cpp" />
+    <ClCompile Include="lock_order.cpp" />
     <ClCompile Include="multi_level_page_table.cpp" />
     <ClCompile Include="pointer_windows.cpp" />
     <ClCompile Include="rare_readbacks.cpp" />

@@ -1,5 +1,6 @@
 #include "common/bounded_threadsafe_queue.h"
 #include "yuzu_common/common_types.h"
+#include "yuzu_video_core/lock_order.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>

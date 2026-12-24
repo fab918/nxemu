@@ -19,6 +19,7 @@
 #include "yuzu_video_core/rasterizer_interface.h"
 #include "yuzu_video_core/shader_environment.h"
 #include "yuzu_video_core/ir/program_table.h"
+#include "yuzu_video_core/lock_order.h"
 
 namespace Tegra {
 class MemoryManager;
@@ -195,8 +196,8 @@ private:
 
     std::array<std::atomic<u64>, SHADER_REGION_WORDS> registered_regions{};
 
-    mutable std::mutex lookup_mutex;
-    std::mutex invalidation_mutex;
+    mutable Common::NamedMutex lookup_mutex{"shader lookup"};
+    Common::NamedMutex invalidation_mutex{"shader invalidation"};
 
     std::unordered_map<u64, std::unique_ptr<Entry>> lookup_cache;
     std::unordered_map<u64, std::vector<Entry*>> invalidation_cache;

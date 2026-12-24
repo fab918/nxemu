@@ -227,6 +227,8 @@ add_library(video_core STATIC
     gpu_thread.h
     guest_memory.h
     invalidation_accumulator.h
+    lock_order.cpp
+    lock_order.h
     lru_cache.h
     memory_manager.cpp
     memory_manager.h
@@ -449,6 +451,9 @@ option(NXEMU_VK_PASS_PROFILE "Build optional Vulkan render pass timing" OFF)
 if(NXEMU_VK_PASS_PROFILE)
     target_compile_definitions(video_core PRIVATE NXEMU_VK_PASS_PROFILE=1)
 endif()
+option(NXEMU_CHECK_LOCK_ORDER "Report the locks that threads take in orders that can block each other" OFF)
+target_compile_definitions(video_core PUBLIC
+    $<$<OR:$<BOOL:${NXEMU_CHECK_LOCK_ORDER}>,$<CONFIG:Debug>>:NXEMU_CHECK_LOCK_ORDER=1>)
 option(NXEMU_COHERENCE_OBSERVER "Build the GPU memory coherency observer (debug counters)" OFF)
 if(NXEMU_COHERENCE_OBSERVER)
     target_compile_definitions(video_core PRIVATE NXEMU_COHERENCE_OBSERVER=1)

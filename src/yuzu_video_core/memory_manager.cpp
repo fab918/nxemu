@@ -102,7 +102,7 @@ void MemoryManager::SetEntry(size_t position, MemoryManager::EntryType entry)
 
 PTEKind MemoryManager::GetPageKind(GPUVAddr gpu_addr) const
 {
-    std::unique_lock<std::mutex> lock(guard);
+    std::unique_lock lock(guard);
     return kind_map.GetValueAt(gpu_addr);
 }
 
@@ -185,7 +185,7 @@ GPUVAddr MemoryManager::PageTableOp(GPUVAddr gpu_addr, [[maybe_unused]] DAddr de
             page_table[index] = static_cast<u32>((dev_addr + offset) >> cpu_page_bits);
         }
     }
-    std::unique_lock<std::mutex> lock(guard);
+    std::unique_lock lock(guard);
     kind_map.Map(gpu_addr, gpu_addr + size, kind);
     return gpu_addr;
 }
@@ -256,7 +256,7 @@ GPUVAddr MemoryManager::BigPageTableOp(GPUVAddr gpu_addr, [[maybe_unused]] DAddr
 
     }
     {
-        std::unique_lock<std::mutex> lock(guard);
+        std::unique_lock lock(guard);
         kind_map.Map(gpu_addr, gpu_addr + size, kind);
     }
     return gpu_addr;
@@ -290,7 +290,7 @@ std::optional<std::pair<GPUVAddr, std::size_t>> MemoryManager::GetSparseRegion(
     if (!has_sparse_regions.load(std::memory_order_acquire)) {
         return std::nullopt;
     }
-    std::unique_lock<std::mutex> lock(guard);
+    std::unique_lock lock(guard);
     std::map<GPUVAddr, GPUVAddr>::const_iterator it = sparse_regions.upper_bound(gpu_addr);
     if (it == sparse_regions.begin()) {
         return std::nullopt;
@@ -305,7 +305,7 @@ std::optional<std::pair<GPUVAddr, std::size_t>> MemoryManager::GetSparseRegion(
 GPUVAddr MemoryManager::MapSparse(GPUVAddr gpu_addr, std::size_t size, bool is_big_pages)
 {
     {
-        std::unique_lock<std::mutex> lock(guard);
+        std::unique_lock lock(guard);
         GPUVAddr begin = gpu_addr;
         GPUVAddr end = gpu_addr + size;
         // Merge with the allocations this one overlaps
@@ -342,7 +342,7 @@ void MemoryManager::Unmap(GPUVAddr gpu_addr, std::size_t size)
         return;
     }
     {
-        std::unique_lock<std::mutex> lock(guard);
+        std::unique_lock lock(guard);
         const GPUVAddr unmap_end = gpu_addr + size;
         std::map<GPUVAddr, GPUVAddr>::iterator it = sparse_regions.upper_bound(gpu_addr);
         if (it != sparse_regions.begin() && std::prev(it)->second > gpu_addr) {
@@ -1042,7 +1042,7 @@ size_t MemoryManager::MaxContinuousRange(GPUVAddr gpu_addr, size_t size) const
 
 size_t MemoryManager::GetMemoryLayoutSize(GPUVAddr gpu_addr, size_t max_size) const
 {
-    std::unique_lock<std::mutex> lock(guard);
+    std::unique_lock lock(guard);
     return kind_map.GetContinuousSizeFrom(gpu_addr);
 }
 

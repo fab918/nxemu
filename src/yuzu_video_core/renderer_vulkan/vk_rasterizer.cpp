@@ -26,6 +26,7 @@
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
+#include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/renderer_vulkan/blit_image.h"
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/maxwell_to_vk.h"
@@ -1237,6 +1238,7 @@ void RasterizerVulkan::WaitInPlaceTick(u64 tick) {
 }
 
 bool RasterizerVulkan::RequestInPlaceSubmit(u64 tick) {
+    Common::LockOrder::Wait(this, Common::LockOrder::GpuExecution);
     std::unique_lock lock{in_place_wait_mutex};
     if (in_place_waits_stopped) {
         return false;

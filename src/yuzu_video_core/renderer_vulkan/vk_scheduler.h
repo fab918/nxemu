@@ -23,6 +23,7 @@
 #include "common/stack_thread.h"
 #include "yuzu_video_core/command_stream.h"
 #include "yuzu_video_core/ir/compute_batch_tracker.h"
+#include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/renderer_vulkan/upload_order_tracker.h"
 #include "yuzu_video_core/renderer_vulkan/vk_master_semaphore.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
@@ -491,7 +492,7 @@ private:
     VideoCommon::CommandRing<CommandChunk> work_queue;
     std::vector<std::unique_ptr<CommandChunk>> chunk_reserve;
     std::mutex execution_mutex;
-    std::mutex reserve_mutex;
+    Common::NamedMutex reserve_mutex{"recorder reserve"};
     std::mutex queue_mutex;
     /// WaitWorker waits here for an empty queue
     std::condition_variable_any event_cv;

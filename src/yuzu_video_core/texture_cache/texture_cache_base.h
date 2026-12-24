@@ -727,7 +727,7 @@ public:
     void PrepareImage(ImageId image_id, bool is_modification, bool invalidate,
                       const SubresourceRange* write = nullptr, u32 width = 0);
 
-    Common::RecursiveMutex mutex;
+    Common::RecursiveMutex mutex{"texture cache"};
     /// Set when a render target with PreemtiveDownload is unbound so the rasterizer
     /// can commit its readback copy promptly instead of waiting for the next guest fence.
     std::atomic<bool> has_pending_readback_commit{false};

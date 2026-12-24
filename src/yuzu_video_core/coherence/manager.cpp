@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "yuzu_video_core/coherence/manager.h"
+#include "yuzu_video_core/lock_order.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -505,6 +506,7 @@ void Manager::WaitProtectedDownload(ProtectedDomain domain, std::uint64_t device
         if (!hit) {
             return;
         }
+        Common::LockOrder::Wait(this, Common::LockOrder::FenceThread);
         lane.epoch.wait(epoch, std::memory_order_acquire);
     }
 }

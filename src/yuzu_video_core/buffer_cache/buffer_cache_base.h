@@ -806,7 +806,7 @@ public:
         } while (channel_state->has_deleted_buffers);
     }
 
-    Common::RecursiveMutex mutex;
+    Common::RecursiveMutex mutex{"buffer cache"};
     Runtime& runtime;
 
 private:

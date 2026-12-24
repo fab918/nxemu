@@ -17,6 +17,7 @@
 #include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
+#include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/query_cache/pending_results.h"
 #include "yuzu_video_core/query_cache/query_base.h"
 #include "yuzu_video_core/query_cache/types.h"
@@ -160,7 +161,7 @@ protected:
     void RearmHeldResultPage(VAddr page);
 
     ContentCache cached_queries;
-    std::mutex cache_mutex;
+    Common::NamedMutex cache_mutex{"query cache"};
 
     PendingResults pending_results;
 
@@ -172,7 +173,7 @@ protected:
     /// Counts of protected/held query result pages (lock-free bitmaps live in Coherence::Manager).
     std::unordered_map<u64, u32> protected_result_counts;
     std::unordered_map<u64, std::chrono::steady_clock::time_point> idle_result_pages;
-    std::mutex protected_result_mutex;
+    Common::NamedMutex protected_result_mutex{"query protected results"};
 
     struct QueryCacheBaseImpl;
     friend struct QueryCacheBaseImpl;
