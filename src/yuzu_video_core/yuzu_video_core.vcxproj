@@ -110,6 +110,7 @@
     <ClInclude Include="shader_profile_search.h" />
     <ClInclude Include="shader_profile_versions.h" />
     <ClInclude Include="slot_vector.h" />
+    <ClInclude Include="staging_buffer_pool.h" />
     <ClInclude Include="snapshot_memory_budget.h" />
     <ClInclude Include="shader_profile_codec.h" />
     <ClInclude Include="renderer_vulkan\guest_pipeline_recipe_probe.h" />

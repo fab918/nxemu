@@ -246,6 +246,7 @@ add_library(video_core STATIC
     range_mutex.h
     recursive_mutex.h
     slot_vector.h
+    staging_buffer_pool.h
     query_cache/bank_base.h
     query_cache/pending_results.h
     query_cache/query_bank_operations.h

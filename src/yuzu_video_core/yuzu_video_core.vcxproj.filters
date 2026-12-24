@@ -859,6 +859,9 @@
     <ClInclude Include="slot_vector.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="staging_buffer_pool.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="texture_cache\hash.h">
       <Filter>Header Files\texture_cache</Filter>
     </ClInclude>
