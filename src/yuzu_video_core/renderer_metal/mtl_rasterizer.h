@@ -17,6 +17,7 @@
 #include <boost/container/small_vector.hpp>
 
 #include "yuzu_common/common_types.h"
+#include "yuzu_video_core/accelerate_dma.h"
 #include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
 #include "yuzu_video_core/ir/compute_batch_tracker.h"
@@ -56,31 +57,41 @@ class Scheduler;
 // Re-enable once captures can be published without a pipeline stall.
 constexpr bool XFB_WRITEBACK_ENABLED = false;
 
-class AccelerateDMA final : public VideoCore::AccelerateDMAInterface {
+class AccelerateDMA final
+    : public VideoCommon::AccelerateDMACore<AccelerateDMA, BufferCache, TextureCache, Scheduler> {
 public:
-    explicit AccelerateDMA(BufferCache& buffer_cache, TextureCache& texture_cache,
-                           Scheduler& scheduler);
+    using AccelerateDMACore::AccelerateDMACore;
 
-    bool BufferCopy(const VideoCommon::IR::BufferCopyCommand&) override;
-    bool BufferClear(const VideoCommon::IR::BufferClearCommand&) override;
-    bool ImageToBuffer(const VideoCommon::IR::ImageCopy& copy_info,
-                       const VideoCommon::IR::ImageOperand& src,
-                       const VideoCommon::IR::BufferOperand& dst) override;
-    bool BufferToImage(const VideoCommon::IR::ImageCopy& copy_info,
-                       const VideoCommon::IR::BufferOperand& src,
-                       const VideoCommon::IR::ImageOperand& dst) override;
+    /// Copies are recorded outside of a pass, in the submission their resources were marked with
+    class CopyScope {
+    public:
+        explicit CopyScope(Scheduler& scheduler_) : scheduler{scheduler_} {
+            scheduler.RequestOutsideRenderPassOperationContext();
+            scheduler.DeferBoundaryFlush(true);
+        }
+        ~CopyScope() {
+            scheduler.DeferBoundaryFlush(false);
+        }
+        CopyScope(const CopyScope&) = delete;
+        CopyScope& operator=(const CopyScope&) = delete;
 
-private:
-    /// Don't just return false here. The engine's fallback goes through guest
-    /// memory, and a render target the GPU never wrote back reads as nothing.
-    template <bool IS_IMAGE_UPLOAD>
-    bool DmaBufferImageCopy(const VideoCommon::IR::ImageCopy& copy_info,
-                            const VideoCommon::IR::BufferOperand& buffer_operand,
-                            const VideoCommon::IR::ImageOperand& image_operand);
+    private:
+        Scheduler& scheduler;
+    };
+    static constexpr bool COPIES_IMAGES = false;
 
-    BufferCache& buffer_cache;
-    TextureCache& texture_cache;
-    Scheduler& scheduler;
+    [[nodiscard]] static bool AcceptsImageRows(const Image&, const VideoCommon::IR::ImageCopy&,
+                                               const VideoCommon::IR::BufferOperand&,
+                                               const VideoCommon::IR::ImageOperand&) {
+        return true;
+    }
+    [[nodiscard]] static bool AcceptsImageCopy(const Image&, const VideoCommon::BufferImageCopy&,
+                                               u64) {
+        return true;
+    }
+    static void MarkCopied(Buffer& buffer) {
+        buffer.MarkGpuCopy();
+    }
 };
 
 /// Metal rasterizer. A draw whose pipeline fails to build is skipped rather

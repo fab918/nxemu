@@ -11,6 +11,7 @@
 #include <boost/container/static_vector.hpp>
 
 #include "yuzu_common/common_types.h"
+#include "yuzu_video_core/accelerate_dma.h"
 #include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
@@ -53,36 +54,26 @@ struct FramebufferTextureInfo;
 class Device;
 class StateTracker;
 
-class AccelerateDMA : public VideoCore::AccelerateDMAInterface {
+class AccelerateDMA final
+    : public VideoCommon::AccelerateDMACore<AccelerateDMA, BufferCache, TextureCache, Scheduler> {
 public:
-    explicit AccelerateDMA(BufferCache& buffer_cache, TextureCache& texture_cache,
-                           Scheduler& scheduler);
+    using AccelerateDMACore::AccelerateDMACore;
 
-    bool BufferCopy(const VideoCommon::IR::BufferCopyCommand&) override;
+    struct CopyScope {
+        explicit CopyScope(Scheduler&) {}
+    };
+    static constexpr bool COPIES_IMAGES = true;
 
-    bool BufferClear(const VideoCommon::IR::BufferClearCommand&) override;
-
-    bool ImageToBuffer(const VideoCommon::IR::ImageCopy& copy_info,
-                       const VideoCommon::IR::ImageOperand& src,
-                       const VideoCommon::IR::BufferOperand& dst) override;
-
-    bool BufferToImage(const VideoCommon::IR::ImageCopy& copy_info,
-                       const VideoCommon::IR::BufferOperand& src,
-                       const VideoCommon::IR::ImageOperand& dst) override;
-
-    bool ImageToImage(Tegra::MemoryManager& gpu_memory, const VideoCommon::IR::ImageCopy& copy_info,
-                      const VideoCommon::IR::ImageOperand& src,
-                      const VideoCommon::IR::ImageOperand& dst) override;
-
-private:
-    template <bool IS_IMAGE_UPLOAD>
-    bool DmaBufferImageCopy(const VideoCommon::IR::ImageCopy& copy_info,
-                            const VideoCommon::IR::BufferOperand& src,
-                            const VideoCommon::IR::ImageOperand& dst);
-
-    BufferCache& buffer_cache;
-    TextureCache& texture_cache;
-    Scheduler& scheduler;
+    /// A packed depth-stencil download copies whole 32-bit texels row by row: the rows must be
+    /// texel-aligned, else the copy is left to the CPU path.
+    [[nodiscard]] static bool AcceptsImageRows(const Image& image,
+                                               const VideoCommon::IR::ImageCopy& copy,
+                                               const VideoCommon::IR::BufferOperand& buffer,
+                                               const VideoCommon::IR::ImageOperand& operand);
+    [[nodiscard]] static bool AcceptsImageCopy(const Image& image,
+                                               const VideoCommon::BufferImageCopy& copy,
+                                               u64 buffer_size);
+    static void MarkCopied(Buffer&) {}
 };
 
 class RasterizerVulkan final : public VideoCommon::RasterizerCore<RasterizerVulkan> {
