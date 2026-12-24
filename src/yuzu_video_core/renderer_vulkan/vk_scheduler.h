@@ -26,6 +26,7 @@
 #include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/renderer_vulkan/upload_order_tracker.h"
 #include "yuzu_video_core/renderer_vulkan/vk_master_semaphore.h"
+#include "yuzu_video_core/renderer_vulkan/vk_pass_counters.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
 namespace VideoCommon {
@@ -82,7 +83,8 @@ public:
     void DispatchWorkIfChunkFilled(size_t min_bytes);
 
     /// Requests to begin a renderpass. Any deferred compute barrier is published before it.
-    void RequestRenderpass(const Framebuffer* framebuffer, u32 color_scratch_mask = 0);
+    void RequestRenderpass(const Framebuffer* framebuffer,
+                           u32 color_scratch_mask = 0 PASS_CALLER_PARAM);
 
     /// Requests a render pass that clears whole attachments as it begins, which spares tiled GPUs
     /// the load of their contents. clear_bits are the RenderPassKey::clear_mask bits of `slot`,
@@ -96,7 +98,13 @@ public:
     /// Any deferred compute barrier is also published.
     bool RequestOutsideRenderPassOperationContext(
         VkPipelineStageFlags extra_src_stages = 0,
-        const VkMemoryBarrier* extra_memory_barrier = nullptr);
+        const VkMemoryBarrier* extra_memory_barrier = nullptr PASS_CALLER_PARAM);
+
+#ifdef NXEMU_VK_PASS_PROFILE
+    [[nodiscard]] PassCounters& Passes() noexcept {
+        return pass_counters;
+    }
+#endif
 
     [[nodiscard]] bool IsInsideRenderPass() const noexcept {
         return state.renderpass != VK_NULL_HANDLE;
@@ -438,7 +446,7 @@ private:
     void EndPendingOperations();
 
     bool EndRenderPass(VkPipelineStageFlags extra_src_stages = 0,
-                       const VkMemoryBarrier* extra_memory_barrier = nullptr);
+                       const VkMemoryBarrier* extra_memory_barrier = nullptr PASS_CALLER_PARAM);
 
     /// Records the begin of the requested render pass, with the clears gathered so far.
     void BeginPendingPass();
@@ -465,6 +473,12 @@ private:
     std::function<void()> on_submit;
 
     State state;
+
+#ifdef NXEMU_VK_PASS_PROFILE
+    PassCounters pass_counters;
+    u32 pass_color_mask{};
+    bool pass_has_depth{};
+#endif
 
     /// The render pass is requested and nothing is recorded in it yet
     bool pass_begin_pending = false;

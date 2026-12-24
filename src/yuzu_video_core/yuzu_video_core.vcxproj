@@ -247,6 +247,7 @@
     <ClInclude Include="renderer_vulkan\vk_display.h" />
     <ClInclude Include="renderer_vulkan\vk_fence_manager.h" />
     <ClInclude Include="renderer_vulkan\vk_gpu_timer.h" />
+    <ClInclude Include="renderer_vulkan\vk_pass_counters.h" />
     <ClInclude Include="renderer_vulkan\vk_pass_profile.h" />
     <ClInclude Include="renderer_vulkan\vk_graphics_pipeline.h" />
     <ClInclude Include="renderer_vulkan\vk_master_semaphore.h" />

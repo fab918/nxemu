@@ -12,6 +12,7 @@
 #include "yuzu_video_core/renderer_vulkan/vk_query_cache.h"
 #include "yuzu_video_core/gpu_time_status.h"
 
+#include "common/scope_exit.h"
 #include "common/spin_lock.h"
 #include "common/thread.h"
 #include "yuzu_common/common_types.h"
@@ -136,7 +137,22 @@ void Scheduler::DispatchWorkIfChunkFilled(size_t min_bytes) {
     }
 }
 
-void Scheduler::RequestRenderpass(const Framebuffer* framebuffer, u32 color_scratch_mask) {
+#ifdef NXEMU_VK_PASS_PROFILE
+#undef PASS_CALLER_PARAM
+#define PASS_CALLER_PARAM , const std::source_location& caller
+#endif
+
+void Scheduler::RequestRenderpass(const Framebuffer* framebuffer,
+                                  u32 color_scratch_mask PASS_CALLER_PARAM) {
+#ifdef NXEMU_VK_PASS_PROFILE
+    const bool guest_draw =
+        std::string_view{caller.file_name()}.ends_with("vk_graphics_pipeline.cpp");
+    SCOPE_EXIT {
+        if (!guest_draw) {
+            pass_counters.WriteAll();
+        }
+    };
+#endif
     color_scratch_mask &= framebuffer->DuplicateColorAttachmentMask();
     const VkRenderPass renderpass = framebuffer->RenderPassVariant(color_scratch_mask);
     const VkFramebuffer framebuffer_handle = framebuffer->HandleVariant(color_scratch_mask);
@@ -146,7 +162,16 @@ void Scheduler::RequestRenderpass(const Framebuffer* framebuffer, u32 color_scra
         render_area.height == state.render_area.height) {
         return;
     }
-    RequestOutsideRenderPassOperationContext();
+    RequestOutsideRenderPassOperationContext(0, nullptr PASS_CALLER);
+#ifdef NXEMU_VK_PASS_PROFILE
+    pass_counters.Begin(framebuffer_handle, u64{render_area.width} * render_area.height,
+                        framebuffer->NumImages());
+    pass_has_depth = framebuffer->HasAspectDepthBit() || framebuffer->HasAspectStencilBit();
+    pass_color_mask = 0;
+    for (size_t slot = 0; slot < VideoCommon::NUM_RT; ++slot) {
+        pass_color_mask |= framebuffer->HasAspectColorBit(slot) ? 1U << slot : 0U;
+    }
+#endif
     state.renderpass = renderpass;
     state.framebuffer = framebuffer_handle;
     state.render_area = render_area;
@@ -213,10 +238,11 @@ void Scheduler::BeginPendingPass() {
 }
 
 bool Scheduler::RequestOutsideRenderPassOperationContext(
-    VkPipelineStageFlags extra_src_stages, const VkMemoryBarrier* extra_memory_barrier) {
+    VkPipelineStageFlags extra_src_stages,
+    const VkMemoryBarrier* extra_memory_barrier PASS_CALLER_PARAM) {
     // Compute is only pending outside of render passes: opening one publishes it
     FlushPendingComputeBarrier();
-    return EndRenderPass(extra_src_stages, extra_memory_barrier);
+    return EndRenderPass(extra_src_stages, extra_memory_barrier PASS_CALLER);
 }
 
 void Scheduler::FlushPendingComputeBarrier() {
@@ -579,10 +605,13 @@ void Scheduler::EnsureUploadOrder(vk::CommandBuffer upload_cmdbuf, VkBuffer dst_
 }
 
 bool Scheduler::EndRenderPass(VkPipelineStageFlags extra_src_stages,
-                              const VkMemoryBarrier* extra_memory_barrier) {
+                              const VkMemoryBarrier* extra_memory_barrier PASS_CALLER_PARAM) {
     if (!state.renderpass) {
         return false;
     }
+#ifdef NXEMU_VK_PASS_PROFILE
+    pass_counters.End(caller, pass_color_mask, pass_has_depth);
+#endif
     state.push_constants_layout = nullptr;
     state.push_constants_size = 0;
     if (query_cache) {

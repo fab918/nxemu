@@ -275,6 +275,9 @@ void RasterizerVulkan::PrepareDraw(DrawArguments arguments, Func&& draw_func) {
     const bool writes_depth =
         blocks.depth_stencil->depth_write != 0 || blocks.depth_stencil->stencil_test != 0;
     texture_cache.MarkRenderTargetsWritten(color_mask, writes_depth);
+#ifdef NXEMU_VK_PASS_PROFILE
+    scheduler.Passes().Draw(color_mask | (writes_depth ? PassCounters::DEPTH_STENCIL : 0U));
+#endif
     if (std::exchange(ScaleTrace::capture_pending, false)) {
         // Keep one matching draw per request. Sampled inputs that alias a render target
         // cannot be read after the draw without confusing them with the output.
@@ -1241,6 +1244,9 @@ void RasterizerVulkan::OnFrameEnd() {
     static const bool profile_passes = std::getenv("NXEMU_VK_PASS_CSV") != nullptr;
     if (profile_passes) {
         scheduler.Record([](vk::CommandBuffer) { GpuTimer::NextFrame(); });
+    }
+    if (const std::string counters = scheduler.Passes().Frame(); !counters.empty()) {
+        LOG_INFO(Render_Vulkan, "{}", counters);
     }
 #endif
     if (coherence_mode != VideoCommon::Coherence::ManagerMode::Off) [[unlikely]] {

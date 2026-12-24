@@ -331,6 +331,7 @@ add_library(video_core STATIC
     renderer_vulkan/vk_fence_manager.h
     renderer_vulkan/vk_gpu_timer.cpp
     renderer_vulkan/vk_gpu_timer.h
+    renderer_vulkan/vk_pass_counters.h
     renderer_vulkan/vk_pass_profile.h
     renderer_vulkan/vk_graphics_pipeline.cpp
     renderer_vulkan/vk_graphics_pipeline.h
@@ -455,7 +456,7 @@ add_library(video_core STATIC
 target_include_directories(video_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 option(NXEMU_VK_PASS_PROFILE "Build optional Vulkan render pass timing" OFF)
 if(NXEMU_VK_PASS_PROFILE)
-    target_compile_definitions(video_core PRIVATE NXEMU_VK_PASS_PROFILE=1)
+    target_compile_definitions(video_core PUBLIC NXEMU_VK_PASS_PROFILE=1)
 endif()
 option(NXEMU_CHECK_LOCK_ORDER "Report the locks that threads take in orders that can block each other" OFF)
 target_compile_definitions(video_core PUBLIC
