@@ -146,6 +146,8 @@ struct Policy {
     using Buffer = VideoCommon::Buffer;
 };
 
+enum class TransferUse { WaitedReadback };
+
 template <class P>
 struct BufferCache {
     using Runtime = typename P::Runtime;
@@ -233,6 +235,9 @@ struct BufferCache {
     std::vector<BufferId> page_table = std::vector<BufferId>(1U << 14);
     std::vector<BufferId> frame_created_buffers;
     Ring delayed_destruction_ring;
+    struct Transfers {
+        void Add(TransferUse, u64) {}
+    } transfers;
     Tracker memory_tracker;
     Memory device_memory;
     Coherence::Manager coherence_manager;

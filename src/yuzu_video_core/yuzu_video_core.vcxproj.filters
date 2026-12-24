@@ -264,6 +264,9 @@
     <ClInclude Include="buffer_cache\usage_tracker.h">
       <Filter>Header Files\buffer_cache</Filter>
     </ClInclude>
+    <ClInclude Include="buffer_cache\transfer_profile.h">
+      <Filter>Header Files\buffer_cache</Filter>
+    </ClInclude>
     <ClInclude Include="buffer_cache\uniform_prefetch_ring.h">
       <Filter>Header Files\buffer_cache</Filter>
     </ClInclude>

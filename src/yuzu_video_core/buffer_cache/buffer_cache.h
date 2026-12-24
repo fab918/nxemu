@@ -109,6 +109,12 @@ void BufferCache<P>::TickFrame() {
         return;
     }
     runtime.TickFrame(slot_buffers);
+    if (transfers.Enabled()) [[unlikely]] {
+        if (const std::string report = transfers.Frame(TransferProfile::Clock::now());
+            !report.empty()) {
+            LOG_INFO(HW_GPU, "Bytes copied per frame (copies): {}", report);
+        }
+    }
     frame_created_buffers.clear();
 
     // Calculate hits and shots and move hit bits to the right
@@ -433,8 +439,8 @@ bool BufferCache<P>::DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 am
                                    .version = dest_buffer.WriteVersion() + 1,
                                    .mapping_gen = coherence_manager.MappingGeneration()});
     }
-    SynchronizeBuffer(src_buffer, *cpu_src_address, static_cast<u32>(amount));
-    SynchronizeBuffer(dest_buffer, *cpu_dest_address, static_cast<u32>(amount));
+    SynchronizeBuffer(src_buffer, *cpu_src_address, static_cast<u32>(amount), TransferUse::Other);
+    SynchronizeBuffer(dest_buffer, *cpu_dest_address, static_cast<u32>(amount), TransferUse::Other);
     std::array copies{BufferCopy{
         .src_offset = src_buffer.Offset(*cpu_src_address),
         .dst_offset = dest_buffer.Offset(*cpu_dest_address),
@@ -590,7 +596,7 @@ std::pair<typename P::Buffer*, u32> BufferCache<P>::ObtainCPUBuffer(
     // synchronize op
     switch (sync_info) {
     case ObtainBufferSynchronize::FullSynchronize:
-        SynchronizeBuffer(buffer, device_addr, size);
+        SynchronizeBuffer(buffer, device_addr, size, TransferUse::Other);
         break;
     default:
         break;
@@ -844,7 +850,7 @@ std::tuple<typename P::Buffer*, u32, u32> BufferCache<P>::VertexBufferBinding(u3
     }
     Buffer& buffer = slot_buffers[binding.buffer_id];
     TouchBuffer(buffer, binding.buffer_id);
-    SynchronizeBuffer(buffer, binding.device_addr, binding.size);
+    SynchronizeBuffer(buffer, binding.device_addr, binding.size, TransferUse::Vertex);
     const u32 offset = buffer.Offset(binding.device_addr);
     buffer.MarkUsage(offset, binding.size);
     return {&buffer, offset, binding.size};
@@ -869,7 +875,7 @@ std::tuple<typename P::Buffer*, u32, u32> BufferCache<P>::IndexBufferBinding() {
     // Inline indices are uploaded there and have no guest memory behind them.
     TouchBuffer(buffer, binding.buffer_id);
     if (binding.buffer_id != inline_buffer_id) {
-        SynchronizeBuffer(buffer, binding.device_addr, binding.size);
+        SynchronizeBuffer(buffer, binding.device_addr, binding.size, TransferUse::Index);
     }
     const u32 offset = buffer.Offset(binding.device_addr);
     buffer.MarkUsage(offset, binding.size);
@@ -1433,6 +1439,7 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
     async_buffers_death_ring.clear();
     incomplete_downloads.emplace_back(runtime.CurrentTick(), total_size_bytes);
     incomplete_download_bytes += total_size_bytes;
+    transfers.Add(TransferUse::Readback, total_size_bytes);
     Async_Buffer download_staging = runtime.DownloadStagingBuffer(total_size_bytes, true);
     std::optional<Async_Buffer> flag_staging;
     u64 flag_bytes = 0;
@@ -1888,7 +1895,7 @@ void BufferCache<P>::BindHostIndexBuffer() {
                            (isrc.synced_write_version == buffer.WriteVersion() &&
                             isrc.synced_addr == address && size <= isrc.synced_size);
         if (!clean) [[unlikely]] {
-            SynchronizeBuffer(buffer, address, size);
+            SynchronizeBuffer(buffer, address, size, TransferUse::Index);
             if (isrc.synced_write_version == buffer.WriteVersion() && isrc.synced_addr == address) {
                 isrc.synced_size = std::max(isrc.synced_size, size);
             } else {
@@ -1952,7 +1959,7 @@ void BufferCache<P>::BindHostVertexBuffers() {
             vsrc.synced_addr == binding.device_addr && vsrc.synced_size == binding.size) [[likely]] {
             return;
         }
-        SynchronizeBuffer(buffer, binding.device_addr, binding.size);
+        SynchronizeBuffer(buffer, binding.device_addr, binding.size, TransferUse::Vertex);
         vsrc.synced_addr = binding.device_addr;
         vsrc.synced_size = binding.size;
         vsrc.synced_write_version = buffer.WriteVersion();
@@ -2053,7 +2060,7 @@ void BufferCache<P>::BindHostDrawIndirectBuffers() {
     const auto bind_buffer = [this](const Binding& binding) {
         Buffer& buffer = slot_buffers[binding.buffer_id];
         TouchBuffer(buffer, binding.buffer_id);
-        SynchronizeBuffer(buffer, binding.device_addr, binding.size);
+        SynchronizeBuffer(buffer, binding.device_addr, binding.size, TransferUse::Other);
         if (binding.buffer_id != NULL_BUFFER_ID && binding.size != 0) {
             buffer.MarkUsage(buffer.Offset(binding.device_addr), binding.size);
         }
@@ -2117,10 +2124,12 @@ bool BufferCache<P>::BindHostGraphicsUniformBufferData(size_t stage, u32 index) 
                 prefetched.device_addr == device_addr &&
                 prefetch_channel == channel_state &&
                 !device_memory.IsEngineWritten(device_addr, size)) {
+                transfers.Add(TransferUse::UniformStream, size);
                 runtime.BindPrefetchedUniform(prefetched.offset, size);
                 return true;
             }
         }
+        transfers.Add(TransferUse::UniformStream, size);
         if constexpr (StreamUniformReusable<Runtime>) {
             if (uniform_stream_reuse.Bind(runtime, device_memory, stage, index, device_addr,
                                           size)) {
@@ -2131,7 +2140,7 @@ bool BufferCache<P>::BindHostGraphicsUniformBufferData(size_t stage, u32 index) 
         device_memory.ReadBlockUnsafe(device_addr, span.data(), size);
         return true;
     }
-    const bool sync_cached = SynchronizeBuffer(buffer, device_addr, size);
+    const bool sync_cached = SynchronizeBuffer(buffer, device_addr, size, TransferUse::Uniform);
     if (sync_cached) {
         ++channel_state->uniform_cache_hits[0];
     }
@@ -2164,7 +2173,8 @@ void BufferCache<P>::BindHostGraphicsStorageBuffers(size_t stage) {
         Buffer& buffer = slot_buffers[binding.buffer_id];
         TouchBuffer(buffer, binding.buffer_id);
         const u32 size = binding.size;
-        SynchronizeBuffer(buffer, binding.device_addr, size);
+        SynchronizeBuffer(buffer, binding.device_addr, size,
+                          is_written ? TransferUse::WrittenStorage : TransferUse::Storage);
 
         const u32 offset = buffer.Offset(binding.device_addr);
         buffer.MarkUsage(offset, size);
@@ -2191,7 +2201,7 @@ void BufferCache<P>::BindHostGraphicsTextureBuffers(size_t stage) {
         }
         Buffer& buffer = slot_buffers[binding.buffer_id];
         const u32 size = binding.size;
-        SynchronizeBuffer(buffer, binding.device_addr, size);
+        SynchronizeBuffer(buffer, binding.device_addr, size, TransferUse::Texel);
 
         const bool is_written = ((channel_state->written_texture_buffers[stage] >> index) & 1) != 0;
         if (is_written) {
@@ -2219,7 +2229,7 @@ void BufferCache<P>::BindHostTransformFeedbackBuffers() {
         Buffer& buffer = slot_buffers[binding.buffer_id];
         TouchBuffer(buffer, binding.buffer_id);
         const u32 size = binding.size;
-        SynchronizeBuffer(buffer, binding.device_addr, size);
+        SynchronizeBuffer(buffer, binding.device_addr, size, TransferUse::Other);
 
         MarkWrittenBuffer(binding.buffer_id, binding.device_addr, size);
 
@@ -2255,13 +2265,14 @@ void BufferCache<P>::BindHostComputeUniformBuffers() {
                 gpu_written_results.clear();
                 device_memory.GpuWrittenResults(binding.device_addr, size, gpu_written_results);
                 if (gpu_written_results.empty()) {
+                    transfers.Add(TransferUse::UniformStream, size);
                     const std::span<u8> data = runtime.BindMappedUniformBuffer(size);
                     device_memory.ReadBlockUnsafe(binding.device_addr, data.data(), size);
                     return;
                 }
             }
         }
-        SynchronizeBuffer(buffer, binding.device_addr, size);
+        SynchronizeBuffer(buffer, binding.device_addr, size, TransferUse::Uniform);
         buffer.MarkUsage(offset, size);
         runtime.BindUniformBuffer(buffer, offset, size);
     });
@@ -2291,7 +2302,8 @@ void BufferCache<P>::BindHostComputeStorageBuffers() {
         Buffer& buffer = slot_buffers[binding.buffer_id];
         TouchBuffer(buffer, binding.buffer_id);
         const u32 size = binding.size;
-        SynchronizeBuffer(buffer, binding.device_addr, size);
+        SynchronizeBuffer(buffer, binding.device_addr, size,
+                          is_written ? TransferUse::WrittenStorage : TransferUse::Storage);
 
         const u32 offset = buffer.Offset(binding.device_addr);
         buffer.MarkUsage(offset, size);
@@ -2325,7 +2337,7 @@ void BufferCache<P>::BindHostComputeTextureBuffers() {
         }
         Buffer& buffer = slot_buffers[binding.buffer_id];
         const u32 size = binding.size;
-        SynchronizeBuffer(buffer, binding.device_addr, size);
+        SynchronizeBuffer(buffer, binding.device_addr, size, TransferUse::Texel);
 
         if (is_written) {
             // A null or unmapped image buffer has no format to size its texels with
@@ -3079,17 +3091,19 @@ void BufferCache<P>::TouchBuffer(Buffer& buffer, BufferId buffer_id) noexcept {
 }
 
 template <class P>
-bool BufferCache<P>::SynchronizeBuffer(Buffer& buffer, DAddr device_addr, u32 size) {
+bool BufferCache<P>::SynchronizeBuffer(Buffer& buffer, DAddr device_addr, u32 size,
+                                       TransferUse use) {
     if (buffer.AllPagesClean()) [[likely]] {
         return true;
     }
     // Keep ordinary uploads local; only sparse assembly needs the caller-visible copy list.
     boost::container::small_vector<BufferCopy, 4> copies;
-    return SynchronizeBuffer(buffer, device_addr, size, copies);
+    return SynchronizeBuffer(buffer, device_addr, size, use, copies);
 }
 
 template <class P>
 bool BufferCache<P>::SynchronizeBuffer(Buffer& buffer, DAddr device_addr, u32 size,
+                                       TransferUse use,
                                        boost::container::small_vector<BufferCopy, 4>& copies) {
     // Rejected guest ranges bind the null buffer. Never pass their original
     // addresses to the memory tracker, whose table has the same finite bounds.
@@ -3131,6 +3145,7 @@ bool BufferCache<P>::SynchronizeBuffer(Buffer& buffer, DAddr device_addr, u32 si
         return true;
     }
     const std::span<BufferCopy> copies_span(copies.data(), copies.size());
+    transfers.Add(use, total_size_bytes);
     UploadMemory(buffer, total_size_bytes, copies_span);
     for (const BufferCopy& copy : copies) {
         MarkBufferContentChanged(buffer, buffer_start + copy.dst_offset, copy.size);
@@ -3343,7 +3358,7 @@ void BufferCache<P>::InlineMemoryImplementation(DAddr dest_address, size_t copy_
                                    .version = buffer.WriteVersion() + 1,
                                    .mapping_gen = map_gen});
     }
-    SynchronizeBuffer(buffer, dest_address, static_cast<u32>(copy_size));
+    SynchronizeBuffer(buffer, dest_address, static_cast<u32>(copy_size), TransferUse::Other);
 
     Async_Buffer upload_staging = runtime.UploadStagingBuffer(copy_size);
     std::array copies{BufferCopy{
@@ -3419,6 +3434,7 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, u64
     if (total_size_bytes == 0) {
         return;
     }
+    transfers.Add(TransferUse::WaitedReadback, total_size_bytes);
     // The ranges above no longer count as GPU modified. If the readback fails before guest RAM
     // holds the data, the buffer is still its only copy: track it again.
     bool downloaded = false;
@@ -4030,7 +4046,7 @@ typename BufferCache<P>::SparseBinding BufferCache<P>::SynchronizeSparseBuffer(G
         // Anything but the uploads done here leaves the whole part to copy
         const bool is_stale = source.content_version != part.content_version;
         uploads.clear();
-        SynchronizeBuffer(source, part.device_addr, part.size, uploads);
+        SynchronizeBuffer(source, part.device_addr, part.size, TransferUse::Other, uploads);
         part.content_version = source.content_version;
 
         const u64 source_offset = source.Offset(part.device_addr);

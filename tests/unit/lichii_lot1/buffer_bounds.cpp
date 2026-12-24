@@ -12,6 +12,10 @@ using u64 = std::uint64_t;
 using DAddr = u64;
 using BufferId = u32;
 constexpr BufferId NULL_BUFFER_ID = 0;
+enum class TransferUse
+{
+    Other
+};
 struct Buffer
 {
     bool IsInBounds(DAddr address, u32 size) const
@@ -147,6 +151,10 @@ struct BufferCache
     Notifications memory_tracker, device_memory, runtime, untracked_gpu_writes,
         gpu_writes, gpu_modified_ranges, uncommitted_gpu_modified_ranges;
     unsigned changed{}, uploads{}, cleared{};
+    struct Transfers
+    {
+        void Add(TransferUse, u64) {}
+    } transfers;
     void MarkBufferContentChanged(Buffer &, DAddr, u64)
     {
         ++changed;
@@ -188,11 +196,11 @@ struct BufferCache
     void MarkWrittenBuffer(BufferId, DAddr, u32, bool tracked = false);
     void MarkWrittenWithoutReadback(BufferId, DAddr, u32);
     void MarkWrittenStorageBuffer(const Binding &, bool readback, bool tracked = false);
-    bool SynchronizeBuffer(Buffer &, DAddr, u32, boost::container::small_vector<BufferCopy, 4> &);
-    bool SynchronizeBuffer(Buffer & buffer, DAddr address, u32 size)
+    bool SynchronizeBuffer(Buffer &, DAddr, u32, TransferUse, boost::container::small_vector<BufferCopy, 4> &);
+    bool SynchronizeBuffer(Buffer & buffer, DAddr address, u32 size, TransferUse use)
     {
         boost::container::small_vector<BufferCopy, 4> copies;
-        return SynchronizeBuffer(buffer, address, size, copies);
+        return SynchronizeBuffer(buffer, address, size, use, copies);
     }
     std::pair<Buffer *, u32> ObtainCPUBuffer(DAddr, u32, ObtainBufferSynchronize,
                                              ObtainBufferOperation);
@@ -238,7 +246,7 @@ int main()
     Require(cache.created == 3);
     // Rejected ranges must never reach the finite memory-tracker table or post operations.
     const DAddr invalid = std::numeric_limits<u64>::max();
-    Require(cache.SynchronizeBuffer(cache.slot_buffers[0], invalid, 16));
+    Require(cache.SynchronizeBuffer(cache.slot_buffers[0], invalid, 16, TransferUse::Other));
     cache.MarkWrittenBuffer(NULL_BUFFER_ID, invalid, 16);
     cache.MarkWrittenWithoutReadback(NULL_BUFFER_ID, invalid, 16);
     for (const auto operation : {ObtainBufferOperation::MarkAsWritten,
@@ -254,7 +262,7 @@ int main()
     Require(cache.uncommitted_gpu_modified_ranges.calls == 0);
     Require(cache.changed == 0 && cache.uploads == 0 && cache.cleared == 0);
     // Valid buffers still synchronize and publish writes normally.
-    Require(cache.SynchronizeBuffer(cache.slot_buffers[1], 65536, 16));
+    Require(cache.SynchronizeBuffer(cache.slot_buffers[1], 65536, 16, TransferUse::Other));
     cache.MarkWrittenBuffer(1, 65536, 16);
     Require(cache.memory_tracker.calls == 1 && cache.device_memory.calls == 1);
     Require(cache.changed == 1 && cache.runtime.calls == 1);

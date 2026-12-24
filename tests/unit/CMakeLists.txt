@@ -375,6 +375,11 @@ target_include_directories(test_fence_profile PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_fence_profile PRIVATE fmt::fmt)
 nxemu_unit_test(test_fence_profile LINUX)
 
+add_executable(test_transfer_profile query_fences/transfers.cpp)
+target_include_directories(test_transfer_profile PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_transfer_profile PRIVATE fmt::fmt)
+nxemu_unit_test(test_transfer_profile LINUX)
+
 add_executable(test_query_pending_results query_fences/pending_results.cpp)
 target_include_directories(test_query_pending_results PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_compile_features(test_query_pending_results PRIVATE cxx_std_20)

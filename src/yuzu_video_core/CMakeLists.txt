@@ -123,6 +123,7 @@ add_library(video_core STATIC
     buffer_cache/memory_tracker_base.h
     buffer_cache/readback_reference.h
     buffer_cache/readback_shadow.h
+    buffer_cache/transfer_profile.h
     buffer_cache/uniform_prefetch_ring.h
     buffer_cache/usage_tracker.h
     buffer_cache/view_index.h

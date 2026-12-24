@@ -29,6 +29,7 @@
 #include "yuzu_video_core/buffer_cache/buffer_base.h"
 #include "yuzu_video_core/buffer_cache/empty_storage_buffer_warning.h"
 #include "yuzu_video_core/buffer_cache/overlap_placement.h"
+#include "yuzu_video_core/buffer_cache/transfer_profile.h"
 #include "yuzu_video_core/buffer_cache/uniform_stream_reuse.h"
 #include "yuzu_video_core/bindings/draw_bindings.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
@@ -997,10 +998,10 @@ private:
 
     void TouchBuffer(Buffer& buffer, BufferId buffer_id) noexcept;
 
-    bool SynchronizeBuffer(Buffer& buffer, DAddr device_addr, u32 size);
+    bool SynchronizeBuffer(Buffer& buffer, DAddr device_addr, u32 size, TransferUse use);
 
     /// @param uploads Receives the ranges of the buffer that were uploaded
-    bool SynchronizeBuffer(Buffer& buffer, DAddr device_addr, u32 size,
+    bool SynchronizeBuffer(Buffer& buffer, DAddr device_addr, u32 size, TransferUse use,
                            boost::container::small_vector<BufferCopy, 4>& uploads);
 
     void UploadMemory(Buffer& buffer, u64 total_size_bytes, std::span<BufferCopy> copies);
@@ -1045,6 +1046,7 @@ private:
     Tegra::MaxwellDeviceMemoryManager& device_memory;
 
     // Owned by this cache: a new renderer/scheduler must never reuse retired staging offsets.
+    TransferProfile transfers;
     UniformStreamReuse<Runtime> uniform_stream_reuse;
 
     std::array<std::array<std::atomic<u32>, NUM_GRAPHICS_UNIFORM_BUFFERS>, NUM_STAGES>
