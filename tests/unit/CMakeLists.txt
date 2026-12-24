@@ -355,6 +355,11 @@ target_include_directories(test_buffer_runtime PRIVATE "${CMAKE_SOURCE_DIR}/src"
 target_link_libraries(test_buffer_runtime PRIVATE common)
 nxemu_unit_test(test_buffer_runtime LINUX)
 
+add_executable(test_memory_tracker memory_tracker/memory_tracker.cpp)
+target_include_directories(test_memory_tracker PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_memory_tracker PRIVATE common)
+nxemu_unit_test(test_memory_tracker LINUX)
+
 add_executable(test_query_fences query_fences/fences.cpp
     "${CMAKE_SOURCE_DIR}/src/common/spin_lock.cpp")
 target_include_directories(test_query_fences BEFORE PRIVATE

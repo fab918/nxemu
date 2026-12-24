@@ -632,8 +632,6 @@ public:
     [[nodiscard]] std::pair<Buffer*, u32> ObtainCPUBuffer(DAddr gpu_addr, u32 size,
                                                           ObtainBufferSynchronize sync_info,
                                                           ObtainBufferOperation post_op);
-    void FlushCachedWrites();
-
     /// Return true when there are uncommitted buffers to be downloaded
     [[nodiscard]] bool HasUncommittedFlushes() const noexcept;
 
@@ -705,10 +703,6 @@ public:
 
     [[nodiscard]] bool MayHaveGpuWrites(DAddr addr, size_t size) const noexcept {
         return coherence_manager.AnyGpuModifiedDevicePages(addr, size);
-    }
-
-    [[nodiscard]] bool MayHaveGpuWriteHistory(DAddr addr, u64 size) const noexcept {
-        return coherence_manager.MayHaveGpuWriteHistory(addr, size);
     }
 
     /// Lock-free: false proves that no compute dispatch ever wrote this memory
@@ -970,17 +964,11 @@ private:
 
     void MarkWrittenWithoutReadback(BufferId buffer_id, DAddr device_addr, u32 size);
 
-    void MarkGpuWriteHistory(DAddr device_addr, u64 size) noexcept {
-        coherence_manager.MarkGpuWriteHistory(device_addr, size);
+    void NoteGpuWrite(DAddr device_addr, u64 size) {
         content_signal.Raise();
-    }
-
-    void MarkRegionAsGpuModified(DAddr device_addr, u64 size) {
-        MarkGpuWriteHistory(device_addr, size);
         if (binding_compute) {
             coherence_manager.MarkComputeWrite(device_addr, size);
         }
-        memory_tracker.MarkRegionAsGpuModified(device_addr, size);
     }
 
     /// Write tracking words of a written binding, or disabled ones when it cannot be tracked
@@ -1229,10 +1217,6 @@ private:
 
     void SubtractGpuModifiedRange(DAddr addr, u64 size) {
         coherence_manager.SubtractBufferGpuModifiedRange(addr, size);
-    }
-
-    [[nodiscard]] bool HasGpuModifiedRanges() const noexcept {
-        return coherence_manager.HasBufferGpuModifiedRanges();
     }
 
     template <typename Func>

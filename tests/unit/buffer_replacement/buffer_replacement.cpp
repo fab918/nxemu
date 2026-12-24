@@ -153,6 +153,7 @@ struct BufferCache {
     using Async_Buffer = Staging;
     static constexpr u32 CACHING_PAGEBITS = 16;
     static constexpr u64 CACHING_PAGESIZE = u64{1} << CACHING_PAGEBITS;
+    static constexpr u64 BYTES_PER_PAGE = 4096;
     struct OverlapResult {
         boost::container::small_vector<BufferId, 16> ids;
         boost::container::small_vector<BufferId, 2> cut;
@@ -165,19 +166,11 @@ struct BufferCache {
         int retired{};
     };
     struct Tracker {
+        /// The guest has written none of these pages
         template <typename Func>
-        void ForEachDownloadRangeAndClear(DAddr addr, u64 size, Func&& func) {
-            const std::vector<Interval> old = std::exchange(gpu, {});
-            for (const Interval& range : old) {
-                if (range.first >= addr && range.first + range.second <= addr + size) {
-                    func(range.first, range.second);
-                } else {
-                    gpu.push_back(range);
-                }
-            }
+        void ForEachTrackedRange(DAddr addr, u64 size, Func&& func) {
+            func(addr, size);
         }
-        void MarkRegionAsGpuModified(DAddr addr, u64 size) { gpu.emplace_back(addr, size); }
-        std::vector<Interval> gpu;
     };
     struct Memory {
         void WriteBlockUnsafe(DAddr, const u8*, u64) { ++writes; }
@@ -219,7 +212,11 @@ struct BufferCache {
     static bool CoherenceGranulesActive() { return false; }
     template <typename Func>
     void ForEachGpuModifiedInRange(DAddr addr, u64 size, Func&& func) {
-        func(addr, addr + size);
+        for (const auto& [begin, length] : coherence_manager.gpu_ranges) {
+            if (begin >= addr && begin + length <= addr + size) {
+                func(begin, begin + length);
+            }
+        }
     }
     void AddGpuModifiedRange(DAddr addr, u64 size) {
         coherence_manager.gpu_ranges.emplace_back(addr, size);
@@ -228,7 +225,6 @@ struct BufferCache {
         uncommitted.emplace_back(addr, size);
     }
     void MarkGpuWrite(DAddr addr, u64 size) {
-        memory_tracker.MarkRegionAsGpuModified(addr, size);
         AddGpuModifiedRange(addr, size);
     }
 
@@ -319,12 +315,12 @@ void DownloadFailureKeepsGpuData() {
     CutScene scene;
     Cache& cache = scene.cache;
     const std::vector<BufferId> pages = cache.page_table;
-    const std::vector<Interval> gpu = cache.memory_tracker.gpu;
+    const std::vector<Interval> gpu = cache.coherence_manager.gpu_ranges;
     cache.runtime.fail_download = true;
     Check(Throws([&] { (void)scene.CreateAcrossEnd(); }), "failure must propagate");
     Check(cache.page_table == pages && cache.deleted == 0, "failed download dropped the buffer");
     Check(!cache.slot_buffers[scene.big].IsPicked(), "failed download left the buffer picked");
-    Check(cache.memory_tracker.gpu == gpu && cache.coherence_manager.gpu_ranges == gpu,
+    Check(cache.coherence_manager.gpu_ranges == gpu,
           "failed download lost track of GPU data");
     Check(cache.uncommitted == gpu, "failed download lost the pending readback");
     Check(cache.coherence_manager.readbacks.Serial() == 0, "failed download reported a write");
@@ -332,8 +328,7 @@ void DownloadFailureKeepsGpuData() {
           "the unpublished buffer must be retired");
     cache.runtime.fail_download = false;
     (void)scene.CreateAcrossEnd();
-    Check(cache.device_memory.writes == 1 && cache.memory_tracker.gpu.empty() &&
-              cache.coherence_manager.gpu_ranges.empty() && cache.deleted == 1,
+    Check(cache.device_memory.writes == 1 && cache.coherence_manager.gpu_ranges.empty() && cache.deleted == 1,
           "retry must download, then delete");
     std::vector<Interval> written;
     Check(cache.coherence_manager.readbacks.ForEachSince(

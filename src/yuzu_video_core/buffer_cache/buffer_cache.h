@@ -35,12 +35,9 @@ BufferCache<P>::BufferCache(Tegra::MaxwellDeviceMemoryManager& device_memory_, R
     : runtime{runtime_}, device_memory{device_memory_}, coherence_manager{coherence_manager_},
       coherence_mode{coherence_mode_}, memory_tracker{device_memory} {
     coherence_manager.SetBufferGpuModifiedOnPages([this](DAddr addr, u64 size, s32 delta) {
-        if (delta < 0) {
-            memory_tracker.UnmarkRegionAsGpuModified(addr, size);
-            if (queue_count_releases) {
-                device_memory.QueueGpuModifiedRelease(addr, size);
-                return;
-            }
+        if (delta < 0 && queue_count_releases) {
+            device_memory.QueueGpuModifiedRelease(addr, size);
+            return;
         }
         device_memory.UpdatePagesGpuModifiedCount(addr, size, delta);
     });
@@ -213,10 +210,7 @@ void BufferCache<P>::ConstBufferWriteMemory(DAddr device_addr, u64 size) {
 
 template <class P>
 void BufferCache<P>::DiscardOverwrittenGpuData(DAddr device_addr, u64 size) {
-    // Query Coherence::Manager directly instead of coarse WordManager::Type::GPU so
-    // disjoint byte ranges and already-retired async downloads do not trigger redundant clears.
-    const bool has_gpu = HasGpuModifiedRanges() && MayHaveGpuWrites(device_addr, size) &&
-                         IsRegionGpuModified(device_addr, size);
+    const bool has_gpu = IsRegionGpuModified(device_addr, size);
     if (CoherenceGranulesActive()) [[unlikely]] {
         (void)coherence_manager.CheckDeviceCpuWrite(
             device_memory, device_addr, size, has_gpu, false,
@@ -233,10 +227,7 @@ void BufferCache<P>::DiscardOverwrittenGpuData(DAddr device_addr, u64 size) {
 template <class P>
 u64 BufferCache<P>::WriteMemoryAhead(DAddr device_addr, u64 size) {
     const auto holds_gpu_data = [&](DAddr addr, u64 length) {
-        return memory_tracker.IsRegionGpuModified(addr, length) ||
-               AwaitsProtectedDownload(addr, length) ||
-               (HasGpuModifiedRanges() && MayHaveGpuWriteHistory(addr, length) &&
-                IsRegionGpuModified(addr, length));
+        return MayHaveGpuWrites(addr, length) || AwaitsProtectedDownload(addr, length);
     };
     u64 clean = size;
     if (holds_gpu_data(device_addr, size)) {
@@ -278,7 +269,7 @@ void BufferCache<P>::CachedWriteMemory(DAddr device_addr, u64 size) {
     if (!is_dirty) {
         return;
     }
-    if (!HasGpuModifiedRanges() || !MayHaveGpuWrites(device_addr, size)) {
+    if (!MayHaveGpuWrites(device_addr, size)) {
         WriteMemory(device_addr, size);
         return;
     }
@@ -296,7 +287,7 @@ bool BufferCache<P>::OnCPUWrite(DAddr device_addr, u64 size) {
         return false;
     }
     // A partial CPU write must preserve GPU bytes elsewhere on the same page.
-    const bool page_gpu = HasGpuModifiedRanges() && MayHaveGpuWrites(device_addr, size);
+    const bool page_gpu = MayHaveGpuWrites(device_addr, size);
     if (CoherenceGranulesActive()) [[unlikely]] {
         (void)coherence_manager.CheckDeviceCpuWrite(
             device_memory, device_addr, size, page_gpu, page_gpu,
@@ -325,9 +316,8 @@ std::optional<RasterizerDownloadArea> BufferCache<P>::GetFlushArea(DAddr device_
         area->preemtive = true;
         return area;
     };
-    area->preemtive = !(HasGpuModifiedRanges() &&
-                        MayHaveGpuWrites(device_addr_start_aligned,
-                                         device_addr_end_aligned - device_addr_start_aligned));
+    area->preemtive = !MayHaveGpuWrites(device_addr_start_aligned,
+                                        device_addr_end_aligned - device_addr_start_aligned);
     memory_tracker.MarkRegionAsPreflushable(device_addr_start_aligned,
                                             device_addr_end_aligned - device_addr_start_aligned);
     return area;
@@ -456,7 +446,6 @@ bool BufferCache<P>::DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 am
         const u64 size = base_address_end - base_address;
         const DAddr diff = base_address - *cpu_src_address;
         const DAddr new_base_address = *cpu_dest_address + diff;
-        MarkGpuWriteHistory(new_base_address, size);
         tmp_intervals.push_back({new_base_address, size});
         AddUncommittedGpuModifiedRange(new_base_address, size);
         AddUntrackedGpuWrite(new_base_address, size);
@@ -492,7 +481,7 @@ bool BufferCache<P>::DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 am
     // Guest memory is written below without WriteMemory: copies of it made on the CPU are stale
     content_signal.Raise();
     if (has_new_downloads) {
-        MarkRegionAsGpuModified(*cpu_dest_address, amount);
+        NoteGpuWrite(*cpu_dest_address, amount);
     }
 
     Tegra::Memory::DeviceGuestMemory<u8, GuestMemoryFlags::UnsafeRead> tmp(device_memory, *cpu_src_address, amount, &tmp_buffer);
@@ -1330,11 +1319,6 @@ void BufferCache<P>::BindComputeTextureBuffer(size_t tbo_index, GPUVAddr gpu_add
 }
 
 template <class P>
-void BufferCache<P>::FlushCachedWrites() {
-    memory_tracker.FlushCachedWrites();
-}
-
-template <class P>
 bool BufferCache<P>::HasUncommittedFlushes() const noexcept {
     return coherence_manager.HasUncommittedBufferFlushes();
 }
@@ -1369,65 +1353,58 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
             const DAddr buffer_end = buffer_start + buffer.SizeBytes();
             const DAddr new_start = std::max(buffer_start, device_addr);
             const DAddr new_end = std::min(buffer_end, device_addr + size);
-            memory_tracker.ForEachDownloadRange(
-                new_start, new_end - new_start, false,
-                [&](u64 device_addr_out, u64 range_size) {
-                    const DAddr buffer_addr = buffer.CpuAddr();
-                    const auto add_copy = [&](DAddr start, DAddr end, bool tracked) {
-                        const u64 new_offset = start - buffer_addr;
-                        const u64 new_size = end - start;
-                        const BufferCopy next_copy{
-                            .src_offset = new_offset,
-                            .dst_offset = total_size_bytes,
-                            .size = new_size,
-                        };
-                        // MemoryTracker splits even contiguous ranges at its 4 MiB
-                        // manager boundaries. Preserve one transfer when both source
-                        // and staging offsets touch, without spanning a buffer or gap.
-                        std::tuple<BufferCopy, BufferId, bool>* const last = downloads.empty() ? nullptr : &downloads.back();
-                        if (last && std::get<1>(*last) == buffer_id &&
-                            std::get<2>(*last) == tracked &&
-                            std::get<0>(*last).src_offset + std::get<0>(*last).size ==
-                                next_copy.src_offset &&
-                            std::get<0>(*last).dst_offset + std::get<0>(*last).size ==
-                                next_copy.dst_offset) {
-                            std::get<0>(*last).size += new_size;
-                        } else {
-                            downloads.emplace_back(next_copy, buffer_id, tracked);
+            const DAddr buffer_addr = buffer.CpuAddr();
+            const auto add_copy = [&](DAddr start, DAddr end, bool tracked) {
+                const u64 new_offset = start - buffer_addr;
+                const u64 new_size = end - start;
+                const BufferCopy next_copy{
+                    .src_offset = new_offset,
+                    .dst_offset = total_size_bytes,
+                    .size = new_size,
+                };
+                // The tracker splits even contiguous ranges at its 4 MiB
+                // manager boundaries. Preserve one transfer when both source
+                // and staging offsets touch, without spanning a buffer or gap.
+                std::tuple<BufferCopy, BufferId, bool>* const last = downloads.empty() ? nullptr : &downloads.back();
+                if (last && std::get<1>(*last) == buffer_id &&
+                    std::get<2>(*last) == tracked &&
+                    std::get<0>(*last).src_offset + std::get<0>(*last).size ==
+                        next_copy.src_offset &&
+                    std::get<0>(*last).dst_offset + std::get<0>(*last).size ==
+                        next_copy.dst_offset) {
+                    std::get<0>(*last).size += new_size;
+                } else {
+                    downloads.emplace_back(next_copy, buffer_id, tracked);
+                }
+                // Align up to avoid cache conflicts
+                constexpr u64 align = 64ULL;
+                constexpr u64 mask = ~(align - 1ULL);
+                total_size_bytes += (new_size + align - 1) & mask;
+            };
+            // Ranges with untracked writes are downloaded whole, the others only
+            // where compute shaders marked their pages
+            const auto add_download = [&](DAddr start, DAddr end) {
+                DAddr tracked_start = start;
+                coherence_manager.ForEachBufferUntrackedGpuWriteInRange(
+                    start, end - start, [&](DAddr untracked_start, DAddr untracked_end) {
+                        if (tracked_start < untracked_start) {
+                            add_copy(tracked_start, untracked_start, true);
                         }
-                        // Align up to avoid cache conflicts
-                        constexpr u64 align = 64ULL;
-                        constexpr u64 mask = ~(align - 1ULL);
-                        total_size_bytes += (new_size + align - 1) & mask;
-                    };
-                    // Ranges with untracked writes are downloaded whole, the others only
-                    // where compute shaders marked their pages
-                    const auto add_download = [&](DAddr start, DAddr end) {
-                        DAddr tracked_start = start;
-                        coherence_manager.ForEachBufferUntrackedGpuWriteInRange(
-                            start, end - start, [&](DAddr untracked_start, DAddr untracked_end) {
-                                if (tracked_start < untracked_start) {
-                                    add_copy(tracked_start, untracked_start, true);
-                                }
-                                add_copy(untracked_start, untracked_end, false);
-                                tracked_start = untracked_end;
-                            });
-                        if (tracked_start < end) {
-                            add_copy(tracked_start, end, true);
-                        }
-                    };
+                        add_copy(untracked_start, untracked_end, false);
+                        tracked_start = untracked_end;
+                    });
+                if (tracked_start < end) {
+                    add_copy(tracked_start, end, true);
+                }
+            };
 
-                    // The tracker reports whole pages. Restrict them to this committed
-                    // interval and buffer before intersecting the byte-accurate dirty set.
-                    // Otherwise disjoint writes in one page repeatedly download each other,
-                    // and a boundary page can include bytes outside this buffer.
-                    const DAddr download_start = std::max(device_addr_out, new_start);
-                    const DAddr download_end =
-                        std::min(device_addr_out + range_size, new_end);
-                    if (download_start < download_end) {
-                        coherence_manager.ForEachBufferGpuModifiedInRange(
-                            download_start, download_end - download_start, add_download);
-                    }
+            // Pages the guest has written since hold newer data: only the others are downloaded.
+            coherence_manager.ForEachBufferGpuModifiedInRange(
+                new_start, new_end - new_start, [&](DAddr start, DAddr end) {
+                    memory_tracker.ForEachTrackedRange(
+                        start, end - start, [&](DAddr pages, u64 pages_size) {
+                            add_download(std::max(pages, start), std::min(pages + pages_size, end));
+                        });
                 });
         });
     });
@@ -1860,8 +1837,7 @@ void BufferCache<P>::BindHostIndexBuffer() {
             indices.inline_indices.empty() && quad_bytes_64 <= u64{size} &&
             quad_bytes_64 <= HOST_QUAD_LIMIT) {
             const u32 quad_bytes = static_cast<u32>(quad_bytes_64);
-            if (!(HasGpuModifiedRanges() && MayHaveGpuWrites(address, quad_bytes) &&
-                  IsRegionGpuModified(address, quad_bytes))) {
+            if (!IsRegionGpuModified(address, quad_bytes)) {
                 host_quad_indices.resize_destructive(quad_bytes);
                 device_memory.ReadBlockUnsafe(address, host_quad_indices.data(), quad_bytes);
                 runtime.BindHostQuadIndexBuffer(
@@ -1887,8 +1863,7 @@ void BufferCache<P>::BindHostIndexBuffer() {
             indices.inline_indices.empty() && widen_size != 0 &&
             widen_size <= HOST_WIDEN_LIMIT && size <= HOST_WIDEN_MAX_BINDING &&
             runtime.WidensUint8IndicesOnHost() &&
-            !(HasGpuModifiedRanges() && MayHaveGpuWrites(address, widen_size) &&
-              IsRegionGpuModified(address, widen_size))) {
+            !IsRegionGpuModified(address, widen_size)) {
             host_uint8_indices.resize_destructive(widen_size);
             device_memory.ReadBlockUnsafe(address, host_uint8_indices.data(), widen_size);
             runtime.BindHostUint8IndexBuffer(
@@ -2110,8 +2085,7 @@ bool BufferCache<P>::BindHostGraphicsUniformBufferData(size_t stage, u32 index) 
     const DAddr device_addr = binding.device_addr;
     const u32 size = std::min(binding.size, (*channel_state->uniform_buffer_sizes)[stage][index]);
     const bool rewritten_every_draw = size <= channel_state->uniform_buffer_skip_cache_size;
-    const bool gpu_modified = HasGpuModifiedRanges() && MayHaveGpuWrites(device_addr, size) &&
-                              IsRegionGpuModified(device_addr, size);
+    const bool gpu_modified = IsRegionGpuModified(device_addr, size);
     const bool in_place = guest_ram_imported && binding.buffer_id != NULL_BUFFER_ID &&
                           !rewritten_every_draw && !gpu_modified &&
                           !device_memory.IsExcludedFromInPlace(device_addr, size);
@@ -2774,7 +2748,7 @@ void BufferCache<P>::MarkWrittenBuffer(BufferId buffer_id, DAddr device_addr, u3
         AddUntrackedGpuWrite(device_addr, size);
     }
     device_memory.InvalidateNativeReadRegion(device_addr, size);
-    MarkRegionAsGpuModified(device_addr, size);
+    NoteGpuWrite(device_addr, size);
     AddGpuModifiedRange(device_addr, size);
     AddUncommittedGpuModifiedRange(device_addr, size);
     MarkWrittenWithoutReadback(buffer_id, device_addr, size);
@@ -2798,7 +2772,8 @@ void BufferCache<P>::SetComputeWriteTracking(u32 slots) {
 template <class P>
 bool BufferCache<P>::SetWriteTrackingSlot(u32 slot, DAddr device_addr, u32 texel_size) {
     // The bitmap covers the device address space, with the page offset in 16 bits
-    static_assert(Core::DEVICE_PAGESIZE == (1ULL << WRITE_TRACK_PAGE_BITS));
+    static_assert(Core::DEVICE_PAGESIZE == (1ULL << WRITE_TRACK_PAGE_BITS) &&
+                  Core::DEVICE_PAGESIZE == BYTES_PER_PAGE);
     if (slot >= compute_write_tracking_slots || device_addr == 0 ||
         (device_addr >> 34) != 0 || !std::has_single_bit(texel_size)) {
         return false;
@@ -3402,27 +3377,40 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, u64
     };
     boost::container::small_vector<BufferCopy, 1> copies;
     u64 total_size_bytes = 0;
-    memory_tracker.ForEachDownloadRangeAndClear(
-        device_addr, size, [&](u64 device_addr_out, u64 range_size) {
-            const DAddr buffer_addr = buffer.CpuAddr();
-            const auto add_download = [&](DAddr start, DAddr end) {
-                const u64 new_offset = start - buffer_addr;
-                const u64 new_size = end - start;
-                copies.push_back(BufferCopy{
-                    .src_offset = new_offset,
-                    .dst_offset = total_size_bytes,
-                    .size = new_size,
-                });
-                // Align up to avoid cache conflicts
-                constexpr u64 align = 64ULL;
-                constexpr u64 mask = ~(align - 1ULL);
-                total_size_bytes += (new_size + align - 1) & mask;
-            };
-
-            ForEachGpuModifiedInRange(device_addr_out, range_size, add_download);
-            ClearDownload(device_addr_out, range_size);
-            coherence_manager.SubtractBufferGpuModifiedRangeDeferred(device_addr_out, range_size);
+    const DAddr buffer_addr = buffer.CpuAddr();
+    const auto add_download = [&](DAddr start, DAddr end) {
+        const u64 new_offset = start - buffer_addr;
+        const u64 new_size = end - start;
+        copies.push_back(BufferCopy{
+            .src_offset = new_offset,
+            .dst_offset = total_size_bytes,
+            .size = new_size,
         });
+        // Align up to avoid cache conflicts
+        constexpr u64 align = 64ULL;
+        constexpr u64 mask = ~(align - 1ULL);
+        total_size_bytes += (new_size + align - 1) & mask;
+    };
+    // Whole pages with GPU data, except those the guest has written since
+    boost::container::small_vector<std::pair<DAddr, DAddr>, 4> pages;
+    const DAddr first_page = Common::AlignDown(device_addr, BYTES_PER_PAGE);
+    const DAddr last_page = Common::AlignUp(device_addr + size, BYTES_PER_PAGE);
+    ForEachGpuModifiedInRange(first_page, last_page - first_page, [&](DAddr start, DAddr end) {
+        start = Common::AlignDown(start, BYTES_PER_PAGE);
+        end = Common::AlignUp(end, BYTES_PER_PAGE);
+        if (!pages.empty() && start <= pages.back().second) {
+            pages.back().second = std::max(pages.back().second, end);
+        } else {
+            pages.emplace_back(start, end);
+        }
+    });
+    for (const auto& [begin, end] : pages) {
+        memory_tracker.ForEachTrackedRange(begin, end - begin, [&](DAddr start, u64 pages_size) {
+            ForEachGpuModifiedInRange(start, pages_size, add_download);
+            ClearDownload(start, pages_size);
+            coherence_manager.SubtractBufferGpuModifiedRangeDeferred(start, pages_size);
+        });
+    }
     if (total_size_bytes == 0) {
         return;
     }
@@ -3435,7 +3423,6 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, u64
         }
         for (const BufferCopy& copy : copies) {
             const DAddr copy_device_addr = buffer.CpuAddr() + copy.src_offset;
-            memory_tracker.MarkRegionAsGpuModified(copy_device_addr, copy.size);
             AddGpuModifiedRange(copy_device_addr, copy.size);
             AddUncommittedGpuModifiedRange(copy_device_addr, copy.size);
         }
@@ -4103,7 +4090,7 @@ void BufferCache<P>::MarkSparseWrite(GPUVAddr gpu_addr, u32 size) {
         const DAddr device_addr = part.device_addr + (write_begin - part.offset);
         const u64 write_size = write_end - write_begin;
         device_memory.InvalidateNativeReadRegion(device_addr, write_size);
-        MarkRegionAsGpuModified(device_addr, write_size);
+        NoteGpuWrite(device_addr, write_size);
         AddGpuModifiedRange(device_addr, write_size);
         AddUncommittedGpuModifiedRange(device_addr, write_size);
         AddUntrackedGpuWrite(device_addr, write_size);

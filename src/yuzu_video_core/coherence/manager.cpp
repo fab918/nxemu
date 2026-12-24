@@ -30,8 +30,7 @@ bool EnvFlagEnabled(const char* name) noexcept {
 } // namespace
 
 Manager::Manager(bool enable_verify_tracking)
-    : m_gpu_write_history(std::make_unique<GpuWriteHistory<>>()),
-      m_compute_writes(std::make_unique<ComputeWriteHistory>()),
+    : m_compute_writes(std::make_unique<ComputeWriteHistory>()),
       m_gpu_modified_device_pages(std::make_unique<AtomicPageBits<>>()),
       m_query_active_async_pages(std::make_unique<AtomicPageBits<34, 12>>()),
       m_query_protected_result_pages(std::make_unique<AtomicPageBits<34, 12>>()),
@@ -509,25 +508,6 @@ void Manager::WaitProtectedDownload(ProtectedDomain domain, std::uint64_t device
         Common::LockOrder::Wait(this, Common::LockOrder::FenceThread);
         lane.epoch.wait(epoch, std::memory_order_acquire);
     }
-}
-
-bool Manager::IsRangeProtected(ProtectedDomain domain, std::uint64_t start,
-                               std::uint64_t end) const {
-    if (end <= start) {
-        return true;
-    }
-    const ProtectedLane& lane = m_protected[static_cast<std::size_t>(domain)];
-    std::scoped_lock lk{lane.mutex};
-    std::uint64_t cursor = start;
-    lane.ranges.ForEachInRange(start, end - start,
-                               [&](std::uint64_t begin, std::uint64_t last, std::int32_t) {
-                                   if (begin > cursor) {
-                                       cursor = 0; // force failure
-                                   } else {
-                                       cursor = std::max(cursor, last);
-                                   }
-                               });
-    return cursor >= end;
 }
 
 void Manager::OnFrame(std::uint64_t report_interval) {

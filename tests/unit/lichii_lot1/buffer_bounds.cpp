@@ -98,10 +98,6 @@ struct Notifications
     {
         ++calls;
     }
-    void MarkRegionAsGpuModified(DAddr, u32)
-    {
-        ++calls;
-    }
     void MarkHostWrite(Buffer &)
     {
         ++calls;
@@ -139,20 +135,15 @@ struct BufferCache
     std::array<BufferId, 4> page_table{};
     std::array<Buffer, 2> slot_buffers{};
     Notifications memory_tracker, device_memory, runtime, untracked_gpu_writes,
-        gpu_write_history, gpu_modified_ranges, uncommitted_gpu_modified_ranges;
+        gpu_writes, gpu_modified_ranges, uncommitted_gpu_modified_ranges;
     unsigned changed{}, uploads{}, cleared{};
     void MarkBufferContentChanged(Buffer &, DAddr, u64)
     {
         ++changed;
     }
-    void MarkGpuWriteHistory(DAddr address, u64 size)
+    void NoteGpuWrite(DAddr address, u64 size)
     {
-        gpu_write_history.Mark(address, static_cast<u32>(size));
-    }
-    void MarkRegionAsGpuModified(DAddr address, u64 size)
-    {
-        MarkGpuWriteHistory(address, size);
-        memory_tracker.MarkRegionAsGpuModified(address, static_cast<u32>(size));
+        gpu_writes.Mark(address, static_cast<u32>(size));
     }
     void UploadMemory(Buffer &, u64, std::span<BufferCopy>)
     {
@@ -247,19 +238,19 @@ int main()
         Require(buffer == &cache.slot_buffers[0] && offset == 0);
     }
     Require(cache.memory_tracker.calls == 0 && cache.device_memory.calls == 0);
-    Require(cache.runtime.calls == 0 && cache.gpu_write_history.calls == 0);
+    Require(cache.runtime.calls == 0 && cache.gpu_writes.calls == 0);
     Require(cache.untracked_gpu_writes.calls == 0 && cache.gpu_modified_ranges.calls == 0);
     Require(cache.uncommitted_gpu_modified_ranges.calls == 0);
     Require(cache.changed == 0 && cache.uploads == 0 && cache.cleared == 0);
     // Valid buffers still synchronize and publish writes normally.
     Require(cache.SynchronizeBuffer(cache.slot_buffers[1], 65536, 16));
     cache.MarkWrittenBuffer(1, 65536, 16);
-    Require(cache.memory_tracker.calls == 2 && cache.device_memory.calls == 1);
+    Require(cache.memory_tracker.calls == 1 && cache.device_memory.calls == 1);
     Require(cache.changed == 1 && cache.runtime.calls == 1);
     // Without readback the GPU side still sees the write, but nothing is queued for the guest.
     cache.MarkWrittenWithoutReadback(1, 65536, 16);
     Require(cache.changed == 2 && cache.runtime.calls == 2);
-    Require(cache.memory_tracker.calls == 2 && cache.device_memory.calls == 1);
-    Require(cache.gpu_write_history.calls == 1 && cache.gpu_modified_ranges.calls == 1);
+    Require(cache.memory_tracker.calls == 1 && cache.device_memory.calls == 1);
+    Require(cache.gpu_writes.calls == 1 && cache.gpu_modified_ranges.calls == 1);
     Require(cache.uncommitted_gpu_modified_ranges.calls == 1);
 }
