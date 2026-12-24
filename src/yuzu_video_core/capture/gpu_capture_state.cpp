@@ -164,8 +164,6 @@ bool StateAccess::LoadChannel(Tegra::Control::ChannelState& channel,
     }
     // Decode side: same registers, no stale register, constant buffers as bound
     m3d.front_regs = m3d.regs;
-    m3d.stale_regs = {};
-    m3d.stale_count = 0;
     // Both IR sides start again from the restored registers
     m3d.ir_dirty = VideoCommon::IR::AllUses;
     m3d.ir_draw_queued = false;

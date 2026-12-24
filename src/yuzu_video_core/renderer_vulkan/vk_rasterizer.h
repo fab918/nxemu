@@ -105,7 +105,8 @@ public:
 
     void Draw(bool is_indexed, u32 instance_count) override;
     bool DrawIndirect() override;
-    bool SupportsNativeIndexedIndirect() const override;
+    /// True when DrawIndirect never returns false for an indexed draw, whatever the pipeline
+    bool SupportsNativeIndexedIndirect() const;
     void DrawTexture(const VideoCommon::IR::DrawTextureCommand&) override;
     void Clear(const VideoCommon::IR::ClearCommand&) override;
     void DispatchCompute(const VideoCommon::IR::ComputeCommand& command) override;

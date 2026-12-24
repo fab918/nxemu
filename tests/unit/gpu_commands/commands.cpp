@@ -144,16 +144,6 @@ struct Fixture : Engines::EngineInterface {
       macro_params = gpu_params;
     }
   }
-  std::array<u32, 8> stale_regs{};
-  u32 stale_count{};
-  u32 stale_min{~u32{0}};
-  u32 stale_max{};
-  bool IsStale(u32) const;
-  bool ClearStale(u32);
-  void MarkStale(std::span<const u32>);
-  void SyncStaleRegisters();
-  void FrontStaleMethod(u32);
-  void FrontEffectsKnown(CachedMacro*, const std::vector<u32>&, bool);
   // Which registers the IR blocks use. None unless a test sets them.
   std::array<u8, Regs::NUM_REGS> ir_use_indices{};
   std::array<VideoCommon::IR::RegisterUse, 4> ir_use_values{};
@@ -166,10 +156,6 @@ struct Fixture : Engines::EngineInterface {
     ir_emits.push_back(stream.Size());
     ir_dirty = 0;
     stream_run_open = false;
-  }
-  void MarkIrKnown(std::span<const u32> registers) {
-    for (const u32 reg : registers)
-      ir_dirty |= ir_uses[reg] & VideoCommon::IR::AllUses;
   }
 
   Fixture() {
@@ -232,7 +218,7 @@ struct Fixture : Engines::EngineInterface {
     stream_writes_anywhere = false;
     hle_count = 0;
   }
-  void Publish(bool = true) { DrainStream(); }
+  void Publish() { DrainStream(); }
   void SyncBack() { DrainStream(); }
 };
 
@@ -395,18 +381,16 @@ void Compare(Fixture &a, Fixture &b) {
   Check(a.observed == b.observed, "register state at executable mismatch");
   Check(a.effects == b.effects, "executable effects/order/address mismatch");
 }
-// A backend can reject indirect drawing even for a safe topology. The real
-// stream dispatcher must retain the fallback's register effects on both sides.
 void MacroStreamTests() {
-  struct Fallback : CachedMacro {
+  // What a macro that draws leaves in the registers, on both sides
+  struct Effects : CachedMacro {
     Fixture& f;
-    explicit Fallback(Fixture& f_) : f(f_) {}
-    void Execute(const std::vector<u32>&, u32) override {
-      f.regs.reg_array[0x700] = 42;
+    explicit Effects(Fixture& f_) : f(f_) {}
+    void Execute(const std::vector<u32>& parameters, u32) override {
+      f.regs.reg_array[0x700] = parameters[0];
     }
-    std::span<const u32> FrontEffectRegisters() const override {
-      static constexpr std::array<u32, 1> registers{0x700};
-      return registers;
+    void FrontEffects(const std::vector<u32>& parameters) override {
+      f.front_regs.reg_array[0x700] = parameters[0];
     }
   };
   Fixture f;
@@ -426,10 +410,11 @@ void MacroStreamTests() {
     run.FrontWrite(0x700, 8);
     Check(run.stream.Size() == 4, "dirty observers need both writes");
   }
-  Fallback fallback(f);
-  f.FrontHLEMacro(&fallback, {}, 0);
+  Effects effects(f);
+  f.FrontHLEMacro(&effects, {42}, 0);
+  f.DrainStream();
   Check(f.regs.reg_array[0x700] == 42 && f.front_regs.reg_array[0x700] == 42,
-        "fallback effects must propagate to decode, not be overwritten");
+        "register effects differ between the two sides");
   f.FrontWrite(0x700, 0);
   f.DrainStream();
   Check(f.regs.reg_array[0x700] == 0, "write after fallback was incorrectly elided");
@@ -438,7 +423,7 @@ void MacroStreamTests() {
   // read again without a flush
   f.hle_calls.resize(1);
   auto& call = f.hle_calls[0];
-  call.program = &fallback;
+  call.program = &effects;
   call.recheck = true;
   call.dirty = true;
   const std::array<u32, 1> words{StreamHLE};
@@ -506,65 +491,19 @@ void MacroStreamTests() {
     Check(z.upload_state.words == std::vector<u32>{7}, "an upload of a macro lost its data");
   }
 
-  // With a decode thread the fallback effects are not waited for: decode marks the registers
-  // stale and the execute side keeps what Execute did
-  constexpr u32 cb_offset = 0x8e3, cb_data = 0x8e4;
-  struct IndirectFallback : CachedMacro {
-    Fixture& f;
-    bool keeps;
-    IndirectFallback(Fixture& f_, bool keeps_) : f(f_), keeps(keeps_) {}
-    void Execute(const std::vector<u32>&, u32) override {
-      // A backend that rejects the draw of a safe topology: the fallback writes the draw index
-      // through the constant buffer and clears the vertex base
-      f.regs.reg_array[cb_offset] = 0x64c;
-      f.regs.reg_array[0x700] = 0;
-    }
-    std::span<const u32> FrontEffectRegisters() const override {
-      static constexpr std::array<u32, 2> registers{0x700, cb_offset};
-      return registers;
-    }
-    bool FrontKeepsEffectRegisters(const std::vector<u32>&) const override {
-      return keeps;
-    }
-  };
   {
+    // Only parameters the GPU may have written make decode wait for the register effects
     Fixture t;
     t.threaded = true;
-    IndirectFallback rejected(t, false);
-    t.FrontWrite(0x700, 7);
-    t.FrontWrite(cb_offset, 0x10);
-    t.DrainStream();
-    t.FrontHLEMacro(&rejected, {}, 0);
-    Check(t.stale_count == 2 && t.hle_count == 1, "fallback registers were not left stale");
-    // The guest sets the vertex base again to the value decode holds: the write must stay
-    t.FrontWrite(0x700, 7);
-    Check(t.stale_count == 1, "a guest write did not make the register known");
-    // A constant buffer upload uses the offset the fallback left
-    t.stream_write_ranges.clear();
-    t.CallMethod(cb_data, 1, true);
-    Check(t.stale_count == 0 && t.front_regs.reg_array[cb_offset] == 0x64c + 4,
-          "constant buffer upload did not read back the fallback offset");
-    Check(t.stream_write_ranges.size() == 1 && t.stream_write_ranges[0].first == 0x64c,
-          "constant buffer upload was tracked at the old offset");
-    t.DrainStream();
-    Check(t.regs.reg_array[0x700] == 7, "guest write after the fallback was elided");
-    // ProcessCBData is a stub here, it does not move the offset
-    Check(t.regs.reg_array[cb_offset] == 0x64c, "fallback offset was overwritten");
-  }
-  {
-    // A backend that never rejects keeps them known with final parameters
-    Fixture t;
-    t.threaded = true;
-    IndirectFallback native(t, true);
-    t.FrontHLEMacro(&native, {}, 0);
-    Check(t.stale_count == 0, "registers left stale on a backend that never falls back");
-    // Parameters the GPU may write can still fall back
+    Effects macro(t);
+    t.FrontHLEMacro(&macro, {7}, 0);
+    Check(t.hle_count == 1 && t.refreshes == 0 && t.front_regs.reg_array[0x700] == 7,
+          "decode waited for a macro with known parameters");
     t.current_macro_payload = true;
-    t.FrontHLEMacro(&native, {}, 0);
-    Check(t.stale_count == 2, "payload parameters kept the registers known");
-    t.SyncStaleRegisters();
-    Check(t.stale_count == 0 && t.front_regs.reg_array[cb_offset] == 0x64c,
-          "stale registers were not read back");
+    t.FrontHLEMacro(&macro, {8}, 0);
+    // Once before Execute, once for decode
+    Check(t.hle_count == 0 && t.refreshes == 2 && t.regs.reg_array[0x700] == 8,
+          "decode did not refresh the parameters of the register effects");
   }
 }
 

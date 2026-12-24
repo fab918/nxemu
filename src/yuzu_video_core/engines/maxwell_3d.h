@@ -3269,11 +3269,6 @@ public:
         WordStream words;
         std::vector<HLECall> hle;
         size_t hle_count{};
-        /// Decode side registers at the end of the block, for the verify mode
-        std::unique_ptr<Regs> front;
-        /// Registers whose decode side value was unknown at the end of the block
-        std::array<u32, 8> front_stale{};
-        u32 front_stale_count{};
     };
 
     // The three functions below are for HLE macros, they run on the execute side.
@@ -3312,20 +3307,12 @@ public:
 
     /// Decode side: hands the queued methods to the GPU thread, or runs them at once without
     /// a decode thread.
-    void Publish(bool verify = true);
+    void Publish();
 
     /// Decode side: register value read by the macro engine.
-    u32 GetFrontRegisterValue(u32 method) {
-        if (stale_count != 0) [[unlikely]] {
-            FrontReadStale(method);
-        }
+    u32 GetFrontRegisterValue(u32 method) const {
         return front_regs.reg_array[method];
     }
-
-    /// Decode side: a macro reads this register, copies the stale ones back if it is one.
-    void FrontReadStale(u32 method);
-    /// For the macro JIT: it calls FrontReadStale before a read while this count is not zero.
-    static size_t StaleCountOffset();
 
     /// Decode side: queues a plain register write, for HLE macros lowered to writes.
     void FrontWriteRegister(u32 method, u32 value) {
@@ -3354,7 +3341,7 @@ public:
 
     /// Runs the queued methods on the execute side. Call it before anything that needs the
     /// execute side to be up to date: other engines, the puller, memory the stream writes.
-    void DrainStream(bool verify = true);
+    void DrainStream();
 
     /// True when queued methods may write guest memory once they run.
     bool HasPendingMemoryWrites() const {
@@ -3483,11 +3470,8 @@ private:
 
     /// Decode side: writes a plain register.
     void FrontWrite(u32 method, u32 value) {
-        // A stale register is known again once the guest sets it, even to the value decode has
-        const bool was_stale = stale_count != 0 && method >= stale_min && method <= stale_max &&
-                               ClearStale(method);
         // The execute side holds the same value here, and ProcessDirtyRegisters ignores it
-        if (front_regs.reg_array[method] == value && !was_stale) {
+        if (front_regs.reg_array[method] == value) {
             return;
         }
         front_regs.reg_array[method] = value;
@@ -3523,25 +3507,6 @@ private:
     template <typename Values>
     void FrontWriteRun(u32 method, size_t count, Values&& values);
 
-    /// Decode side: registers an HLE macro may have changed on the execute side, the fallback
-    /// of an indirect draw for example. Their decode value is unknown until decode reads them
-    /// back (SyncStaleRegisters) or the guest sets them again, so decode does not wait for the
-    /// GPU thread at the macro call.
-    std::array<u32, 8> stale_regs{};
-    u32 stale_count{};
-    u32 stale_min{~u32{0}};
-    u32 stale_max{};
-    bool IsStale(u32 method) const;
-    /// Returns true when the register was stale
-    bool ClearStale(u32 method);
-    void MarkStale(std::span<const u32> registers);
-    /// Decode side: waits for the GPU thread and copies the stale registers back.
-    void SyncStaleRegisters();
-    /// Decode side: an executable method is about to use or set front registers.
-    void FrontStaleMethod(u32 method);
-    /// Decode side: FrontEffects of an HLE macro, the stale registers it sets become known.
-    void FrontEffectsKnown(CachedMacro* program, const std::vector<u32>& parameters, bool dirty);
-
     void StreamHeader(StreamKind kind, u32 count) {
         stream_run_open = false;
         stream.Push(kind | (count << 8));
@@ -3549,8 +3514,6 @@ private:
 
     /// Decode side: side effects of an executable method that belong to the decode side.
     void FrontMethodCall(u32 method, u32 argument, u32 nonshadow_argument);
-
-    void VerifyRegisters();
 
     /// Queued methods for the execute side
     WordStream stream;
@@ -3572,7 +3535,6 @@ private:
     size_t hle_count{};
     /// HLE macro call that the execute side is running
     HLECall* back_hle{};
-    u64 stream_drains{};
 
     bool IsThreaded() const;
     bool AnySegmentDirty(const std::vector<std::pair<GPUVAddr, size_t>>& segments) const;
@@ -3581,9 +3543,6 @@ private:
     /// Execute side: runs stream words
     void RunWords(const u32* words, size_t size, std::vector<HLECall>& calls);
     void RunBlock(StreamBlock* block);
-    /// stale: registers the decode side did not know, they are not compared
-    void VerifyAgainst(const Regs& front, std::span<const u32> stale = {});
-
     VideoCommon::GPUThread::BackQueue* back_queue{};
 
     /// GPU IR, decode side: per register, the kinds of block that read it, and the kinds whose
@@ -3596,8 +3555,6 @@ private:
     std::unique_ptr<VideoCommon::IR::DecodeFrontend> ir_decode;
     /// Decode side: queues the changed IR blocks before a method that may draw
     void EmitIrBlocks();
-    /// Decode side: these registers became known again
-    void MarkIrKnown(std::span<const u32> registers);
     Host1x::SyncpointManager* decode_syncpoints{};
     bool current_macro_payload{};
     std::vector<std::unique_ptr<StreamBlock>> block_storage;

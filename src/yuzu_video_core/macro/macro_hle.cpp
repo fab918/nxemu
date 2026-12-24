@@ -91,26 +91,18 @@ public:
         return false;
     }
 
-    void FrontEffects(const std::vector<u32>& parameters, bool params_dirty) override {
-        // Only the fallback leaves a register changed
-        const Maxwell3D::Regs::PrimitiveTopology topology =
-            static_cast<Maxwell3D::Regs::PrimitiveTopology>(parameters[0]);
-        if (extended && (!params_dirty || !IsTopologySafe(topology))) {
+    void FrontEffects(const std::vector<u32>&) override {
+        if constexpr (extended) {
             maxwell3d.front_regs.global_base_instance_index = 0;
         }
     }
 
-    std::span<const u32> FrontEffectRegisters() const override {
-        // The execute side checks the parameters again, and the indirect draw can fall back
-        static constexpr std::array<u32, 1> registers{
-            MAXWELL3D_REG_INDEX(global_base_instance_index)};
-        if constexpr (extended) {
-            return registers;
-        }
-        return {};
-    }
-
     void Execute(const std::vector<u32>& parameters, [[maybe_unused]] u32 method) override {
+        SCOPE_EXIT {
+            if constexpr (extended) {
+                maxwell3d.regs.global_base_instance_index = 0;
+            }
+        };
         Maxwell3D::Regs::PrimitiveTopology topology = static_cast<Maxwell3D::Regs::PrimitiveTopology>(parameters[0]);
         // The GPU reads the arguments as one range: arguments split over separate memory are
         // taken as the macro received them
@@ -183,7 +175,6 @@ private:
                                           instance_count);
 
         if constexpr (extended) {
-            maxwell3d.regs.global_base_instance_index = 0;
             maxwell3d.engine_state = Maxwell3D::EngineHint::None;
             maxwell3d.replace_table.clear();
         }
@@ -211,7 +202,7 @@ public:
         return false;
     }
 
-    void FrontEffects(const std::vector<u32>&, bool) override {
+    void FrontEffects(const std::vector<u32>&) override {
         Maxwell3D::Regs& regs = maxwell3d.front_regs;
         regs.vertex_id_base = 0x0;
         regs.global_base_vertex_index = 0x0;
@@ -316,7 +307,7 @@ public:
         return true;
     }
 
-    void FrontEffects(const std::vector<u32>& parameters, bool) override {
+    void FrontEffects(const std::vector<u32>& parameters) override {
         maxwell3d.front_regs.clear_surface.raw = parameters[0];
     }
 
@@ -339,9 +330,8 @@ public:
     explicit HLE_MultiDrawIndexedIndirectCount(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
     bool FrontMemoryWrites(const std::vector<u32>&, bool) override {
-        constexpr u32 FallbackDrawIndexOffset = 0x648;
-        maxwell3d.FrontMemoryWrite(
-            maxwell3d.front_regs.const_buffer.Address() + FallbackDrawIndexOffset, sizeof(u32));
+        maxwell3d.FrontMemoryWrite(maxwell3d.front_regs.const_buffer.Address() + DrawIndexOffset,
+                                   sizeof(u32));
         return true;
     }
 
@@ -349,46 +339,14 @@ public:
         return false;
     }
 
-    void FrontEffects(const std::vector<u32>& parameters, bool) override {
-        // Only the fallback leaves registers changed. A safe topology can still fall back when
-        // the indirect draw fails, see FrontEffectRegisters.
-        const Maxwell3D::Regs::PrimitiveTopology topology =
-            static_cast<Maxwell3D::Regs::PrimitiveTopology>(parameters[2]);
-        if (IsTopologySafe(topology)) {
-            return;
-        }
-        Maxwell3D::Regs& regs = maxwell3d.front_regs;
-        regs.vertex_id_base = 0x0;
-        const u32 start_indirect = parameters[0];
-        const u32 end_indirect = parameters[1];
-        if (start_indirect >= end_indirect) {
-            return;
-        }
-        const std::size_t last_draw =
-            start_indirect + std::min<std::size_t>(end_indirect - start_indirect, parameters[4]);
-        if (last_draw <= start_indirect) {
-            return;
-        }
-        // CallMethod(0x8e3, 0x648) then CallMethod(0x8e4, index) for each draw
-        regs.reg_array[0x8e3] = 0x648 + 4;
-        regs.reg_array[0x8e4] = static_cast<u32>(last_draw - 1);
-    }
-
-    std::span<const u32> FrontEffectRegisters() const override {
-        static constexpr std::array<u32, 3> registers{MAXWELL3D_REG_INDEX(vertex_id_base), 0x8e3,
-                                                      0x8e4};
-        return registers;
-    }
-
-    bool FrontKeepsEffectRegisters(const std::vector<u32>& parameters) const override {
-        // The indirect draw of a safe topology leaves them, only the fallback changes them. A
-        // backend that can reject the draw falls back even for a safe topology.
-        return parameters.size() > 2 &&
-               IsTopologySafe(static_cast<Maxwell3D::Regs::PrimitiveTopology>(parameters[2])) &&
-               maxwell3d.Rasterizer().SupportsNativeIndexedIndirect();
+    void FrontEffects(const std::vector<u32>& parameters) override {
+        LeaveRegisters(maxwell3d.front_regs, parameters);
     }
 
     void Execute(const std::vector<u32>& parameters, [[maybe_unused]] u32 method) override {
+        SCOPE_EXIT {
+            LeaveRegisters(maxwell3d.regs, parameters);
+        };
         const Maxwell3D::Regs::PrimitiveTopology topology = static_cast<Maxwell3D::Regs::PrimitiveTopology>(parameters[2]);
         if (!IsTopologySafe(topology)) {
             Fallback(parameters);
@@ -445,6 +403,17 @@ public:
     }
 
 private:
+    static constexpr u32 DrawIndexOffset = 0x648;
+
+    /// The macro of the guest gives each draw its index through the constant buffer, then clears
+    /// the vertex base. The host indirect draw leaves the registers the same way.
+    static void LeaveRegisters(Maxwell3D::Regs& regs, const std::vector<u32>& parameters) {
+        regs.vertex_id_base = 0;
+        if (parameters[0] < parameters[1]) {
+            regs.const_buffer.offset = DrawIndexOffset + sizeof(u32);
+        }
+    }
+
     /// Number of indices the draws can read from the start of the index buffer
     u32 IndexCount(const std::vector<u32>& parameters, u32 indirect_words, std::size_t draw_count) {
         // The draws are parameters of the macro, when the guest wrote them they tell how far
@@ -471,8 +440,6 @@ private:
 
     void Fallback(const std::vector<u32>& parameters) {
         SCOPE_EXIT {
-            // Clean everything.
-            maxwell3d.regs.vertex_id_base = 0x0;
             maxwell3d.engine_state = Maxwell3D::EngineHint::None;
             maxwell3d.replace_table.clear();
         };
@@ -502,7 +469,7 @@ private:
                 0, 0x640, Maxwell3D::HLEReplacementAttributeType::BaseVertex);
             maxwell3d.SetHLEReplacementAttributeType(
                 0, 0x644, Maxwell3D::HLEReplacementAttributeType::BaseInstance);
-            maxwell3d.BackCallMethod(0x8e3, 0x648, true);
+            maxwell3d.BackCallMethod(0x8e3, DrawIndexOffset, true);
             maxwell3d.BackCallMethod(0x8e4, static_cast<u32>(index), true);
             maxwell3d.dirty.flags[VideoCommon::Dirty::IndexBuffer] = true;
             maxwell3d.draw_manager->DrawIndex(topology, parameters[base + 2], parameters[base],
@@ -519,7 +486,7 @@ public:
         return true;
     }
 
-    void FrontEffects(const std::vector<u32>& parameters, bool) override {
+    void FrontEffects(const std::vector<u32>& parameters) override {
         Maxwell3D::Regs& regs = maxwell3d.front_regs;
         regs.draw.begin = parameters[0];
         regs.draw_auto_stride = parameters[1];
