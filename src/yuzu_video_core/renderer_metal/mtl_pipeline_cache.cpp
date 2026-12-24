@@ -1444,14 +1444,11 @@ void PipelineCache::EndFrame() noexcept {
     }
 }
 
-std::string PipelineCache::CapturePortableGraphicsKey(
-    const GraphicsPipelineCacheKey& key,
-    Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) const {
-    if (!recording_enabled || maxwell3d == nullptr) {
+std::string PipelineCache::CapturePortableGraphicsKey(const GraphicsPipelineCacheKey& key) const {
+    if (!recording_enabled || ir_draw == nullptr) {
         return {};
     }
-    const Vulkan::GuestPipelineState guest = Vulkan::GuestPipelineState::Capture(maxwell3d->regs, topology,
-                                                           maxwell3d->engine_state);
+    const Vulkan::GuestPipelineState guest = Vulkan::GuestPipelineState::Capture(*ir_draw);
     PortableGraphicsKey portable{
         .unique_hashes = key.unique_hashes,
         .cbuf_sizes = key.cbuf_sizes,
@@ -2626,7 +2623,7 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
         }
         Vulkan::FixedPipelineState recorded_state{};
         const bool recorded = guest_recipe_recorder->ObservePrefix(
-            *maxwell3d,
+            maxwell3d, *ir_draw, maxwell3d->dirty.recipe_changes,
             [&](std::array<u32, 104>& out) {
                 const PortableGraphicsPrefix prefix{
                     .unique_hashes = graphics_key.unique_hashes,
@@ -2861,7 +2858,7 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
     }
 
     if (!graphics_key.state.xfb_enabled && can_skip_now() &&
-        QueueGraphicsPipeline(graphics_key, CapturePortableGraphicsKey(graphics_key, topology))) {
+        QueueGraphicsPipeline(graphics_key, CapturePortableGraphicsKey(graphics_key))) {
         observe_recipe(nullptr);
         skipped_unfinished = true;
         last_graphics_entry = nullptr;
@@ -2869,7 +2866,7 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
         return nullptr;
     }
 
-    std::string portable_key = CapturePortableGraphicsKey(graphics_key, topology);
+    std::string portable_key = CapturePortableGraphicsKey(graphics_key);
     GraphicsEnvironments environments;
     GetGraphicsEnvironments(environments, graphics_key.unique_hashes);
     std::unique_ptr<GraphicsPipeline> built = CreateGraphicsPipeline(main_pools, graphics_key, environments);

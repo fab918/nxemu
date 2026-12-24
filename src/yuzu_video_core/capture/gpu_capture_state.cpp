@@ -183,7 +183,7 @@ bool StateAccess::LoadChannel(Tegra::Control::ChannelState& channel,
     // Everything changed for the rasterizer
     m3d.dirty.flags.set();
     m3d.dirty.pipeline_key_changed = true;
-    m3d.dirty.InvalidateShaderProfile();
+    m3d.dirty.recipe_changes = ~VideoCommon::IR::GroupMask{};
     m3d.InvalidateBindingSignals();
 
     r.Block(channel.fermi_2d->regs);

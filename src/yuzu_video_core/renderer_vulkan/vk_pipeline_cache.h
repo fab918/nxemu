@@ -153,10 +153,6 @@ public:
 
     [[nodiscard]] ComputePipeline* CurrentComputePipeline(const VideoCommon::IR::ComputeCommand& command);
 
-    [[nodiscard]] bool NeedsGuestRegisters() const noexcept {
-        return guest_recipe_probe != nullptr || guest_recipe_recorder != nullptr;
-    }
-
     void LoadDiskResources(u64 title_id, std::stop_token stop_loading,
                            const VideoCore::DiskResourceLoadCallback& callback, std::string_view content_identity = {}, std::string_view game_path = {}, std::string_view game_context = {}, VideoCore::ShaderImportRequest* import = nullptr);
 

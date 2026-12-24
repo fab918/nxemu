@@ -631,8 +631,7 @@ void Maxwell3D::ConsumeSinkImpl()
 
 void Maxwell3D::ProcessDirtyRegisters(u32 method, u32 argument)
 {
-    const u32 old_value = regs.reg_array[method];
-    if (old_value == argument)
+    if (regs.reg_array[method] == argument)
     {
         return;
     }
@@ -645,10 +644,6 @@ void Maxwell3D::ProcessDirtyRegisters(u32 method, u32 argument)
     if ((effects & DirtyState::UndeclaredEffect) != 0)
     {
         undeclared_effects.Raise();
-    }
-    if ((effects & DirtyState::InShaderProfile) != 0)
-    {
-        dirty.MarkShaderProfileRegister(method, old_value, argument);
     }
     if ((effects & DirtyState::InDirtyTables) == 0) [[likely]]
     {

@@ -380,8 +380,6 @@ void Compare(Fixture &a, Fixture &b) {
   Check(a.shadow_state.reg_array == b.shadow_state.reg_array,
         "shadow mismatch");
   Check(a.dirty.flags == b.dirty.flags, "dirty mismatch");
-  Check(a.dirty.shader_profile_changes == b.dirty.shader_profile_changes,
-        "profile invalidation mismatch");
   Check(a.observed == b.observed, "register state at executable mismatch");
   Check(a.effects == b.effects, "executable effects/order/address mismatch");
 }
@@ -1135,8 +1133,6 @@ void Tests() {
         a.shadow_state.reg_array[i] = b.shadow_state.reg_array[i] = u32(i * 3);
         a.dirty.tables[0][i] = b.dirty.tables[0][i] = u8(i % 254);
         a.dirty.tables[1][i] = b.dirty.tables[1][i] = u8((i * 7) % 254);
-        a.dirty.shader_profile_registers[i] =
-            b.dirty.shader_profile_registers[i] = u8(i % 8);
       }
       a.dirty.UpdateRegisterEffects();
       b.dirty.UpdateRegisterEffects();
@@ -1288,7 +1284,6 @@ struct FilteredDirty : Fixture {
     if (regs.reg_array[method] == argument)
       return;
     regs.reg_array[method] = argument;
-    dirty.MarkShaderProfileRegister(method);
     for (const auto &table : dirty.tables)
       if (const u8 flag = table[method]; flag != 0)
         dirty.flags[flag] = true;
@@ -1312,9 +1307,8 @@ template <class Engine> double DirtyBench(u8 first, u8 second) {
     DirtyWrite(f, i);
   const auto end = std::chrono::steady_clock::now();
   Check(f.regs.reg_array[0x700] == 1999999, "dirty benchmark result");
-  // Keep flags/profile observable so the compiler cannot drop the hot writes.
-  std::fprintf(stderr, "flags=%zu profile=%llu ", f.dirty.flags.count(),
-               static_cast<unsigned long long>(f.dirty.shader_profile_changes));
+  // Keep the flags observable so the compiler cannot drop the hot writes.
+  std::fprintf(stderr, "flags=%zu ", f.dirty.flags.count());
   return std::chrono::duration<double, std::nano>(end - start).count() /
          2000000;
 }
@@ -1446,14 +1440,6 @@ void IrOnlyElisionTests() {
   // Non-IrOnly register still emits StreamRegs
   f.FrontWrite(tfb_reg, 1);
   Check(f.stream.Size() == 2, "non-IrOnly register still emits StreamRegs");
-
-  // Setting keep_gpu_regs disables elision immediately
-  f.dirty.SetKeepGpuRegs(true);
-  Check(!f.dirty.drop_ir_regs.load(), "keep_gpu_regs disables drop_ir_regs");
-  f.stream.Clear();
-  f.stream_run_open = false;
-  f.FrontWrite(vb_reg, 0x9999);
-  Check(f.stream.Size() == 2, "FrontWrite emits StreamRegs when keep_gpu_regs is set");
 }
 
 void QueueTests();

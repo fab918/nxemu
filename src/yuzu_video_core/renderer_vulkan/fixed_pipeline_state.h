@@ -14,6 +14,7 @@
 
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
+#include "yuzu_video_core/ir/state_changes.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/transform_feedback.h"
 
@@ -347,13 +348,15 @@ static_assert(std::is_trivially_constructible_v<FixedPipelineState>);
 // This is an in-memory model, NOT a serialized C++ struct or a frozen public V2 ABI.
 struct GuestPipelineState {
     static constexpr size_t WordCount = 278;
-    enum Change : u8 { Scalar = 1, VertexInput = 2, Viewport = 4, Blend = 8, Strides = 16, Xfb = 32, Dynamic = 64, All = 127 };
     FixedPipelineState complete{};
     u32 enabled_vertex_streams{};
 
-    static void Track(Tegra::Engines::Maxwell3D::DirtyState& dirty);
     static GuestPipelineState Capture(const Maxwell& regs, Maxwell::PrimitiveTopology topology,
                                       Tegra::Engines::Maxwell3D::EngineHint hint);
+    /// The same from the blocks of a draw
+    static GuestPipelineState Capture(const VideoCommon::IR::DrawBlocks& blocks);
+    /// Follows the blocks of the next draw, which differ from the last ones in these groups
+    void Refresh(const VideoCommon::IR::DrawBlocks& blocks, VideoCommon::IR::GroupMask changes);
     [[nodiscard]] FixedPipelineState Project(const DynamicFeatures& features) const;
     // Field-wise words; no pointers, addresses, padding or shader instructions.
     [[nodiscard]] std::vector<u32> Words() const;

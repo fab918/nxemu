@@ -27,6 +27,7 @@
 #include "yuzu_video_core/engines/word_stream.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/ir/ir_types.h"
+#include "yuzu_video_core/ir/state_changes.h"
 #include "yuzu_video_core/macro/macro.h"
 #include "yuzu_video_core/textures/texture.h"
 
@@ -3188,52 +3189,10 @@ public:
 
         Flags flags;
         Tables tables{};
-        // Set once by the portable recipe recorder. Address/data writes do not
-        // invalidate a recipe; only changes to its canonical graphics inputs do.
-        Table shader_profile_registers{};
-        u64 shader_profile_changes{};
-        // One hash per tracked register group: the XOR of ShaderProfileMix(method, value)
-        // over the group's registers, updated on each value change so the recorder can
-        // identify a draw's inputs without reading the registers again. Groups marked
-        // stale are recomputed from the registers by the recorder.
-        static constexpr size_t ShaderProfileGroups = 7;
-        std::array<u64, ShaderProfileGroups> shader_profile_hashes{};
-        u64 shader_profile_stale{0xffU};
-        static u64 ShaderProfileMix(size_t method, u32 value) noexcept {
-            // Full avalanche (splitmix64 finalizer), so the XOR of several registers has no
-            // structured collisions: two different states only collide by 64-bit chance.
-            // A single multiply is not enough: the same value change on two registers
-            // could cancel out (vertex attributes 1 and 4, RGBA8 SNORM -> UNORM).
-            u64 x = static_cast<u64>(value) << 32 | method;
-            x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
-            x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
-            return x ^ (x >> 31);
-        }
-        // For writers that do not know the previous value: the group is rehashed.
-        void MarkShaderProfileRegister(size_t method) noexcept {
-            shader_profile_changes |= shader_profile_registers[method];
-            shader_profile_stale |= shader_profile_registers[method];
-        }
-        void MarkShaderProfileRegister(size_t method, u32 old_value, u32 new_value) noexcept {
-            const u8 group = shader_profile_registers[method];
-            if (group == 0) {
-                return;
-            }
-            shader_profile_changes |= group;
-            // A stale group is rehashed from the registers before use.
-            if (shader_profile_stale & group) {
-                return;
-            }
-            shader_profile_hashes[std::countr_zero(group)] ^=
-                ShaderProfileMix(method, old_value) ^ ShaderProfileMix(method, new_value);
-        }
-        void InvalidateShaderProfile() noexcept {
-            shader_profile_changes |= 0xffU;
-            shader_profile_stale |= 0xffU;
-        }
         bool pipeline_key_changed{true};
-        // GPU IR: state that would change the key of another device, for the recipe recorder
-        bool dynamic_state_changed{};
+        /// GPU IR: what changed since the recipe recorder looked, among the groups in the pipeline
+        /// key of any device. It clears them.
+        VideoCommon::IR::GroupMask recipe_changes{~VideoCommon::IR::GroupMask{}};
         /// Per-method side-effect flags for ProcessMethodCall:
         ///  - MethodUndeclared: mutates memory/bindings outside declared signals (raises UndeclaredEffects)
         ///  - MethodReleaseLocks: must call rasterizer->ReleaseDrawLocks()
@@ -3242,45 +3201,33 @@ public:
         Table undeclared_methods{};
 
         /// What a new value of each register does, in one lookup: whether it is an undeclared
-        /// method, and whether the shader profile or dirty flag tables have the register
+        /// method, and whether the dirty flag tables have the register
         static constexpr u8 UndeclaredEffect = 1;
-        static constexpr u8 InShaderProfile = 4;
         static constexpr u8 InDirtyTables = 8;
         Table register_effects{};
         /// Set by Maxwell3D on construction so UpdateRegisterEffects can stay inline/header-only
         const VideoCommon::IR::RegisterUse* ir_uses_table{};
         bool allow_drop_ir_regs{false};
-        /// False when no register is in shader_profile_registers or dirty tables: plain
+        /// False when no register is in the dirty tables: plain
         /// register writes in StreamRegs have no side effect beyond storing the new value
         std::atomic<bool> has_plain_effects{true};
         /// True when any IrOnlyBit register has a side effect in register_effects
         std::atomic<bool> has_ir_only_plain_effects{true};
-        /// Set by backends/probes that read Maxwell3D::regs directly on the GPU thread
-        std::atomic<bool> keep_gpu_regs{false};
         /// True when decode can omit StreamRegs transport for IrOnlyBit registers
         std::atomic<bool> drop_ir_regs{false};
 
-        void SetKeepGpuRegs(bool keep) noexcept {
-            keep_gpu_regs.store(keep, std::memory_order_relaxed);
-            RefreshDropIrRegs();
-        }
-
         void RefreshDropIrRegs() noexcept {
             const bool drop = allow_drop_ir_regs &&
-                              !has_ir_only_plain_effects.load(std::memory_order_relaxed) &&
-                              !keep_gpu_regs.load(std::memory_order_relaxed);
+                              !has_ir_only_plain_effects.load(std::memory_order_relaxed);
             drop_ir_regs.store(drop, std::memory_order_release);
         }
 
-        /// Rebuilds register_effects after changing undeclared_methods, shader_profile_registers
-        /// or tables.
+        /// Rebuilds register_effects after changing undeclared_methods or tables.
         void UpdateRegisterEffects() noexcept {
             bool plain_effects = false;
             bool ir_only_effects = false;
             for (size_t i = 0; i < register_effects.size(); ++i) {
-                const u8 profile = shader_profile_registers[i] != 0 ? InShaderProfile : 0;
-                const u8 tables_bit = (tables[0][i] | tables[1][i]) != 0 ? InDirtyTables : 0;
-                const u8 plain = static_cast<u8>(profile | tables_bit);
+                const u8 plain = (tables[0][i] | tables[1][i]) != 0 ? InDirtyTables : 0;
                 register_effects[i] =
                     static_cast<u8>(((undeclared_methods[i] & MethodUndeclared) != 0
                                          ? UndeclaredEffect

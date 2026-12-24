@@ -1115,7 +1115,6 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(bool is_indirect) {
     fast_lookup_pipeline = nullptr;
     const bool key_changed = maxwell3d->dirty.pipeline_key_changed;
     maxwell3d->dirty.pipeline_key_changed = false;
-    maxwell3d->dirty.dynamic_state_changed = false;
     if (key_changed || fixed_state_engine != maxwell3d || fixed_state_topology != topology ||
         fixed_state_host_draw_parameters != host_draw_parameters) {
         fixed_state_engine = nullptr;
@@ -1137,7 +1136,7 @@ bool PipelineCache::CanReuseLastLookup(VideoCommon::IR::Topology topology,
     // The Shaders flag tells every other program of this channel, and fast_lookup_engine
     // detects channel switches.
     // Recipes hold the state that is dynamic here: the frames the recorder looks at need all of it
-    const bool observed = dirty.dynamic_state_changed && guest_recipe_recorder &&
+    const bool observed = dirty.recipe_changes != 0 && guest_recipe_recorder &&
                           guest_recipe_recorder->IsObserving();
     return !dirty.pipeline_key_changed && !observed && !dirty.flags[VideoCommon::Dirty::Shaders] &&
            !shader_infos_stale.load(std::memory_order_relaxed) &&
@@ -1180,11 +1179,9 @@ GraphicsPipeline* PipelineCache::LookupGraphicsPipeline() {
                                      pool.linked_samplers ? 0U : pool.num_samplers};
     }
 
-    // Recipes hold the registers, not the key of this device: their probe and recorder read them
+    // Recipes hold all the state, not the key of this device
     if (guest_recipe_probe) {
-        guest_recipe_probe->Observe(maxwell3d->regs, maxwell3d->draw_manager->GetDrawState().topology,
-                                    maxwell3d->engine_state, graphics_key, dynamic_features,
-                                    vertex_inputs);
+        guest_recipe_probe->Observe(*ir_draw, graphics_key, dynamic_features, vertex_inputs);
     }
 
     u64* recipe_prefix{};
@@ -1194,8 +1191,8 @@ GraphicsPipeline* PipelineCache::LookupGraphicsPipeline() {
                                      recipe_prefix)
             : nullptr};
     if (guest_recipe_recorder) {
-        guest_recipe_recorder->Observe(*maxwell3d, graphics_key, dynamic_features, recipe_prefix,
-                                       vertex_inputs);
+        guest_recipe_recorder->Observe(maxwell3d, *ir_draw, maxwell3d->dirty.recipe_changes,
+                                       graphics_key, dynamic_features, recipe_prefix, vertex_inputs);
     }
     if (next) {
         current_pipeline = next;

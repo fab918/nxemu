@@ -86,7 +86,7 @@ inline void AddChanges(Tegra::Engines::Maxwell3D& maxwell3d, const IR::StateChan
     dirty.flags |= added;
     const IR::GroupMask key_groups = changes.groups & ~NotInPipelineKey;
     dirty.pipeline_key_changed |= (key_groups & ~dynamic_groups) != 0;
-    dirty.dynamic_state_changed |= (key_groups & dynamic_groups) != 0;
+    dirty.recipe_changes |= key_groups;
 }
 
 } // namespace VideoCommon::Dirty

@@ -167,10 +167,6 @@ public:
                            std::string_view content_identity, std::string_view game_path,
                            std::string_view game_context, VideoCore::ShaderImportRequest* import);
 
-    [[nodiscard]] bool NeedsGuestRegisters() const noexcept {
-        return recording_enabled;
-    }
-
     void EndFrame() noexcept;
 
     [[nodiscard]] DepthStencilCache& GetDepthStencilCache() noexcept {
@@ -231,9 +227,7 @@ private:
                                    GraphicsEnvironments& environments,
                                    std::string portable_key = {},
                                    std::shared_ptr<std::string> portable_id = {});
-    [[nodiscard]] std::string CapturePortableGraphicsKey(
-        const GraphicsPipelineCacheKey& key,
-        Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) const;
+    [[nodiscard]] std::string CapturePortableGraphicsKey(const GraphicsPipelineCacheKey& key) const;
     void AssociatePortableRecord(const std::string& record_id);
     void AliasPortableRecord(std::shared_ptr<std::string> source_id, std::string new_key);
     void ImportProfile(const std::filesystem::path& store, const std::filesystem::path& base_dir,
