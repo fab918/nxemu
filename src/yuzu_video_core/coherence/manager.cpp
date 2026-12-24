@@ -26,11 +26,6 @@ bool EnvFlagEnabled(const char* name) noexcept {
     return value != nullptr && value[0] != '\0' && std::strcmp(value, "0") != 0;
 }
 
-bool EnvIrVerifyEnabled() noexcept {
-    const char* value = std::getenv("NXEMU_GPU_IR");
-    return value != nullptr && std::strcmp(value, "verify") == 0;
-}
-
 } // namespace
 
 Manager::Manager(bool enable_verify_tracking)
@@ -45,8 +40,7 @@ Manager::Manager(bool enable_verify_tracking)
         m_alias_page_bits = std::make_unique<std::atomic<std::uint64_t>[]>(kBitmapWords);
     }
     const bool enable_prune = EnvFlagEnabled("NXEMU_DEP_PRUNE");
-    const bool enable_deps =
-        EnvIrVerifyEnabled() || EnvFlagEnabled("NXEMU_DEP_VERIFY") || enable_prune;
+    const bool enable_deps = EnvFlagEnabled("NXEMU_DEP_VERIFY") || enable_prune;
     if (enable_deps) {
         m_dependencies = std::make_unique<PhysicalDependencyTracker>();
         m_dependencies->SetEnabled(true);
