@@ -3,10 +3,13 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstring>
+#include <span>
 
 #include "common/alignment.h"
 #include "yuzu_common/common_types.h"
+#include "yuzu_video_core/ir/buffer_access.h"
 
 namespace VideoCommon {
 
@@ -120,5 +123,16 @@ private:
     u64 covered_end{};
     bool tracked{};
 };
+
+/// Whether an upload can run ahead of the commands recorded so far: none of them uses what it writes.
+template <typename Buffer>
+[[nodiscard]] bool CanMoveUploadAhead(const Buffer& buffer,
+                                      std::span<const IR::BufferCopy> copies) noexcept {
+    return std::ranges::all_of(copies, [&buffer](const IR::BufferCopy& copy) {
+        const IR::BufferAccess destination = copy.Destination();
+        return destination.Fits(buffer.SizeBytes()) &&
+               !buffer.IsRegionUsed(destination.offset, destination.size);
+    });
+}
 
 } // namespace VideoCommon

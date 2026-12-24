@@ -5,15 +5,13 @@
 
 #include <array>
 #include <atomic>
-#include <deque>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <span>
 #include <vector>
 
 #include "yuzu_video_core/buffer_cache/buffer_cache_base.h"
-#include "yuzu_video_core/buffer_cache/readback_reference.h"
+#include "yuzu_video_core/buffer_cache/uniform_prefetch_ring.h"
 #include "yuzu_video_core/buffer_cache/memory_tracker_base.h"
 #include "yuzu_video_core/buffer_cache/usage_tracker.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
@@ -23,13 +21,20 @@
 #include "yuzu_video_core/renderer_metal/mtl_staging_buffer_pool.h"
 #include "yuzu_video_core/surface.h"
 
+namespace Common {
+struct ReadbackCpuReference;
+}
+
+namespace VideoCommon {
+class ReadbackShadowBudget;
+}
+
 namespace Metal {
 
 class Device;
 class Scheduler;
 class BufferCacheRuntime;
 struct ReadbackShadow;
-struct ReadbackShadowBudget;
 
 class Buffer : public VideoCommon::BufferBase {
 public:
@@ -361,7 +366,7 @@ public:
     bool AllocatePrefetch(u32 size, u32& offset, u8*& pointer);
 
     [[nodiscard]] uint64_t PrefetchPosition() const noexcept {
-        return prefetch_head;
+        return prefetch_ring.Position();
     }
 
     void ReleasePrefetch(uint64_t position);
@@ -516,20 +521,9 @@ private:
     };
     UniformArena uniform_arena;
 
-    static constexpr uint64_t PrefetchRingSize = uint64_t{8} << 20;
+    VideoCommon::UniformPrefetchRing<uint64_t{8} << 20> prefetch_ring;
     Owned<MTL::Buffer> prefetch_buffer;
     u64 prefetch_gpu_address{};
-    std::span<u8> prefetch_span;
-    uint64_t prefetch_alignment{};
-    uint64_t prefetch_head{};
-    uint64_t prefetch_tail{};
-    uint64_t prefetch_released{};
-    std::mutex prefetch_mutex;
-    struct PrefetchRelease {
-        uint64_t position;
-        u64 tick;
-    };
-    std::deque<PrefetchRelease> prefetch_releases;
 
     /// Rewrites index buffers Metal can't draw from. Held by value because it owns a
     /// compute pipeline we only want to build once.
@@ -556,7 +550,7 @@ private:
     Owned<MTL::ComputePipelineState> readback_delta_pipeline;
     Owned<MTL::ComputePipelineState> tracked_readback_pipeline;
     Owned<MTL::Buffer> write_track_bitmap;
-    std::shared_ptr<ReadbackShadowBudget> readback_shadow_budget;
+    std::shared_ptr<VideoCommon::ReadbackShadowBudget> readback_shadow_budget;
     bool readback_pipelines_attempted{};
     bool differential_readback_enabled{true};
     bool has_readback_references{};

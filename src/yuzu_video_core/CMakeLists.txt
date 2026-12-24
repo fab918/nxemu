@@ -119,8 +119,11 @@ add_library(video_core STATIC
     buffer_cache/buffer_cache_base.h
     buffer_cache/buffer_cache.cpp
     buffer_cache/buffer_cache.h
+    buffer_cache/index_expansion.h
     buffer_cache/memory_tracker_base.h
     buffer_cache/readback_reference.h
+    buffer_cache/readback_shadow.h
+    buffer_cache/uniform_prefetch_ring.h
     buffer_cache/usage_tracker.h
     buffer_cache/view_index.h
     buffer_cache/word_manager.h

@@ -121,6 +121,9 @@
     <ClInclude Include="buffer_cache\memory_tracker_base.h" />
     <ClInclude Include="buffer_cache\readback_reference.h" />
     <ClInclude Include="buffer_cache\usage_tracker.h" />
+    <ClInclude Include="buffer_cache\uniform_prefetch_ring.h" />
+    <ClInclude Include="buffer_cache\readback_shadow.h" />
+    <ClInclude Include="buffer_cache\index_expansion.h" />
     <ClInclude Include="buffer_cache\view_index.h" />
     <ClInclude Include="buffer_cache\word_manager.h" />
     <ClInclude Include="cache_types.h" />

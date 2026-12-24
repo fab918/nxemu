@@ -18,6 +18,8 @@
 #include "yuzu_common/logging/log.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "video_settings.h"
+#include "yuzu_video_core/buffer_cache/index_expansion.h"
+#include "yuzu_video_core/buffer_cache/readback_shadow.h"
 #include "yuzu_video_core/ir/buffer_transfer_batch.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/maxwell_to_mtl.h"
@@ -30,33 +32,17 @@
 namespace Metal {
 using namespace Common::Literals;
 
-struct ReadbackShadowBudget {
-    std::atomic<u64> used{};
-    u64 capacity{};
-};
-
-struct ReadbackShadow {
-    std::shared_ptr<ReadbackShadowBudget> budget;
-    Scheduler* scheduler{};
-    u64 bytes{};
-    Owned<MTL::Buffer> buffer;
-    Common::ReadbackReference reference;
-    std::shared_ptr<Common::ReadbackCpuReference> cpu_reference;
-
-    ReadbackShadow(std::shared_ptr<ReadbackShadowBudget> budget_, Scheduler* scheduler_, u64 bytes_,
+struct ReadbackShadow : VideoCommon::ReadbackShadow<Owned<MTL::Buffer>> {
+    ReadbackShadow(VideoCommon::ReadbackShadowLease lease_, Scheduler& scheduler_,
                    Owned<MTL::Buffer> buffer_)
-        : budget{std::move(budget_)}, scheduler{scheduler_}, bytes{bytes_},
-          buffer{std::move(buffer_)},
-          cpu_reference{std::make_shared<Common::ReadbackCpuReference>(bytes_)} {}
+        : VideoCommon::ReadbackShadow<Owned<MTL::Buffer>>{std::move(lease_), std::move(buffer_)},
+          scheduler{scheduler_} {}
 
     ~ReadbackShadow() {
-        if (scheduler != nullptr && buffer) {
-            scheduler->KeepAlive(buffer.get(), buffer.get());
-        }
-        if (budget) {
-            budget->used.fetch_sub(bytes, std::memory_order_relaxed);
-        }
+        scheduler.KeepAlive(buffer.get(), buffer.get());
     }
+
+    Scheduler& scheduler;
 };
 
 namespace {
@@ -174,52 +160,22 @@ struct TrackedReadbackParams {
     u32 head_words;
     u32 page_base;
 };
-// Indices are absolute, `first` is folded in. Quad and quad-strip winding has to match
-// the Vulkan backend's QuadArrayIndexBuffer / QuadStripIndexBuffer, or quads get culled.
-void GenerateIndices(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology, u32 first,
-                     u32 count, std::span<u32> out) {
+
+VideoCommon::IndexExpansion ExpansionOf(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) {
     using Topology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
-
-    size_t at = 0;
-    const auto emit = [&](u32 vertex) {
-        if (at < out.size()) {
-            out[at++] = first + vertex;
-        }
-    };
-
+    using VideoCommon::IndexExpansion;
     switch (topology) {
     case Topology::Quads:
-        for (u32 quad = 0; quad + 4 <= count; quad += 4) {
-            for (const u32 corner : {0u, 1u, 2u, 0u, 2u, 3u}) {
-                emit(quad + corner);
-            }
-        }
-        break;
+        return IndexExpansion::Quads;
     case Topology::QuadStrip:
-        for (u32 quad = 0; quad * 2 + 4 <= count; ++quad) {
-            for (const u32 corner : {0u, 3u, 1u, 0u, 2u, 3u}) {
-                emit(quad * 2 + corner);
-            }
-        }
-        break;
+        return IndexExpansion::QuadStrip;
     case Topology::TriangleFan:
     case Topology::Polygon:
-        // Every triangle shares vertex 0.
-        for (u32 vertex = 1; vertex + 1 < count; ++vertex) {
-            emit(0);
-            emit(vertex);
-            emit(vertex + 1);
-        }
-        break;
+        return IndexExpansion::TriangleFan;
     case Topology::LineLoop:
-        // A strip plus the closing segment back to the first vertex.
-        for (u32 vertex = 0; vertex < count; ++vertex) {
-            emit(vertex);
-        }
-        emit(0);
-        break;
+        return IndexExpansion::LineLoop;
     default:
-        break;
+        return IndexExpansion::None;
     }
 }
 
@@ -257,34 +213,11 @@ bool SupportsPrimitiveRestart(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology
 }
 
 bool NeedsIndexConversion(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) {
-    using Topology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
-    switch (topology) {
-    case Topology::Quads:
-    case Topology::QuadStrip:
-    case Topology::TriangleFan:
-    case Topology::Polygon:
-    case Topology::LineLoop:
-        return true;
-    default:
-        return false;
-    }
+    return ExpansionOf(topology) != VideoCommon::IndexExpansion::None;
 }
 
 u32 ConvertedIndexCount(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology, u32 count) {
-    using Topology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
-    switch (topology) {
-    case Topology::Quads:
-        return (count / 4) * 6;
-    case Topology::QuadStrip:
-        return count >= 4 ? ((count - 2) / 2) * 6 : 0;
-    case Topology::TriangleFan:
-    case Topology::Polygon:
-        return count >= 3 ? (count - 2) * 3 : 0;
-    case Topology::LineLoop:
-        return count >= 2 ? count + 1 : 0;
-    default:
-        return count;
-    }
+    return static_cast<u32>(VideoCommon::ExpandedIndexCount(ExpansionOf(topology), count));
 }
 
 MTL::PrimitiveType ConvertedPrimitive(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) {
@@ -468,15 +401,15 @@ BufferCacheRuntime::BufferCacheRuntime(const Device& device_, MemoryAllocator& m
                                        Scheduler& scheduler_, StagingBufferPool& staging_pool_)
     : device{device_}, memory_allocator{memory_allocator_}, scheduler{scheduler_},
       staging_pool{staging_pool_}, index_pass{device_, scheduler_, staging_pool_} {
-    readback_shadow_budget = std::make_shared<ReadbackShadowBudget>();
-    readback_shadow_budget->capacity = std::min<u64>(512ULL << 20, GetDeviceLocalMemory() / 16);
-    prefetch_alignment = GetUniformBufferAlignment();
+    readback_shadow_budget =
+        std::make_shared<VideoCommon::ReadbackShadowBudget>(GetDeviceLocalMemory());
     if (device.HasUnifiedMemory()) {
-        prefetch_buffer = memory_allocator.CreateBuffer(PrefetchRingSize, MemoryUsage::Upload);
+        prefetch_buffer = memory_allocator.CreateBuffer(prefetch_ring.SIZE, MemoryUsage::Upload);
         if (prefetch_buffer) {
             prefetch_buffer->setLabel(MTLSTR("nxemu uniform prefetch ring"));
             prefetch_gpu_address = prefetch_buffer->gpuAddress();
-            prefetch_span = MemoryAllocator::Map(prefetch_buffer.get());
+            prefetch_ring.Initialize(MemoryAllocator::Map(prefetch_buffer.get()),
+                                     GetUniformBufferAlignment());
         }
     }
     ReserveNullBuffer();
@@ -486,46 +419,6 @@ BufferCacheRuntime::~BufferCacheRuntime() {
     if (prefetch_buffer) {
         scheduler.KeepAlive(prefetch_buffer.get(), prefetch_buffer.get());
     }
-}
-
-bool BufferCacheRuntime::AllocatePrefetch(u32 size, u32& offset, u8*& pointer) {
-    if (prefetch_span.empty() || size == 0 || size > PrefetchRingSize / 8) {
-        return false;
-    }
-    uint64_t start = Common::AlignUp(prefetch_head, prefetch_alignment);
-    if (start % PrefetchRingSize + size > PrefetchRingSize) {
-        start = Common::AlignUp(start, PrefetchRingSize);
-    }
-    if (start + size - prefetch_tail > PrefetchRingSize) {
-        MasterSemaphore& master = scheduler.GetMasterSemaphore();
-        master.Refresh();
-        std::scoped_lock lock{prefetch_mutex};
-        while (!prefetch_releases.empty() && master.IsFree(prefetch_releases.front().tick)) {
-            prefetch_tail = std::max(prefetch_tail, prefetch_releases.front().position);
-            prefetch_releases.pop_front();
-        }
-        if (start + size - prefetch_tail > PrefetchRingSize) {
-            return false;
-        }
-    }
-    prefetch_head = start + size;
-    offset = static_cast<u32>(start % PrefetchRingSize);
-    pointer = prefetch_span.data() + offset;
-    return true;
-}
-
-void BufferCacheRuntime::ReleasePrefetch(uint64_t position) {
-    if (position <= prefetch_released) {
-        return;
-    }
-    prefetch_released = position;
-    const u64 tick = scheduler.CurrentTick();
-    std::scoped_lock lock{prefetch_mutex};
-    if (!prefetch_releases.empty() && prefetch_releases.back().tick == tick) {
-        prefetch_releases.back().position = position;
-        return;
-    }
-    prefetch_releases.push_back({position, tick});
 }
 
 bool BufferCacheRuntime::EnsureReadbackPipelines() {
@@ -559,22 +452,9 @@ bool BufferCacheRuntime::EnsureReadbackPipelines() {
 
 bool BufferCacheRuntime::CanDifferentialReadback(const Buffer& buffer,
                                                  const VideoCommon::BufferCopy& copy) const {
-    if (!differential_readback_enabled || buffer.Handle() == nullptr) {
-        return false;
-    }
-    if (copy.size < (1ULL << 20) || copy.size > Common::ReadbackReference::MaxCopySize ||
-        ((copy.src_offset | copy.dst_offset | copy.size) & 3) != 0) {
-        return false;
-    }
-    if (buffer.SizeBytes() > (128ULL << 20)) {
-        return false;
-    }
-    if (buffer.readback_shadow) {
-        return true;
-    }
-    const u64 used = readback_shadow_budget->used.load(std::memory_order_relaxed);
-    return used <= readback_shadow_budget->capacity &&
-           buffer.SizeBytes() <= readback_shadow_budget->capacity - used;
+    return differential_readback_enabled && buffer.Handle() != nullptr &&
+           VideoCommon::SuitsDifferentialReadback(copy, buffer.SizeBytes()) &&
+           (buffer.readback_shadow || readback_shadow_budget->Fits(buffer.SizeBytes()));
 }
 
 void BufferCacheRuntime::InvalidateReadbackReference(Buffer& buffer, u64 offset, u64 size) {
@@ -602,28 +482,19 @@ bool BufferCacheRuntime::DifferentialReadback(Buffer& buffer, const StagingBuffe
     try {
         if (!buffer.readback_shadow) {
             const u64 bytes = buffer.SizeBytes();
-            u64 used = readback_shadow_budget->used.load(std::memory_order_relaxed);
-            do {
-                if (used > readback_shadow_budget->capacity ||
-                    bytes > readback_shadow_budget->capacity - used) {
-                    return false;
-                }
-            } while (!readback_shadow_budget->used.compare_exchange_weak(
-                used, used + bytes, std::memory_order_relaxed));
+            std::optional<VideoCommon::ReadbackShadowLease> lease =
+                VideoCommon::ReadbackShadowLease::Take(readback_shadow_budget, bytes);
+            if (!lease) {
+                return false;
+            }
             Owned<MTL::Buffer> shadow_buf =
                 memory_allocator.CreateBuffer(bytes, MemoryUsage::DeviceLocal);
             if (!shadow_buf) {
-                readback_shadow_budget->used.fetch_sub(bytes, std::memory_order_relaxed);
                 return false;
             }
             shadow_buf->setLabel(MTLSTR("nxemu readback shadow"));
-            try {
-                buffer.readback_shadow = std::make_shared<ReadbackShadow>(
-                    readback_shadow_budget, &scheduler, bytes, std::move(shadow_buf));
-            } catch (...) {
-                readback_shadow_budget->used.fetch_sub(bytes, std::memory_order_relaxed);
-                throw;
-            }
+            buffer.readback_shadow = std::make_shared<ReadbackShadow>(
+                std::move(*lease), scheduler, std::move(shadow_buf));
             has_readback_references = true;
         }
         Common::ReadbackReference& reference = buffer.readback_shadow->reference;
@@ -692,8 +563,8 @@ MTL::Buffer* BufferCacheRuntime::WriteTrackBitmap() {
 
 bool BufferCacheRuntime::CanTrackedReadback(const VideoCommon::BufferCopy& copy,
                                             DAddr device_addr) const {
-    return write_track_bitmap && tracked_readback_pipeline &&
-           ((device_addr | copy.src_offset | copy.dst_offset | copy.size) & 3) == 0;
+    return write_track_bitmap && tracked_readback_pipeline && VideoCommon::IsWordCopy(copy) &&
+           (device_addr & 3) == 0;
 }
 
 void BufferCacheRuntime::PreTrackedReadbackBarrier() {
@@ -864,6 +735,14 @@ bool BufferCacheRuntime::PrefersDirectUpload() const {
     return memory_allocator.PrefersDirectUpload();
 }
 
+bool BufferCacheRuntime::AllocatePrefetch(u32 size, u32& offset, u8*& pointer) {
+    return prefetch_ring.Allocate(size, offset, pointer, scheduler.GetMasterSemaphore());
+}
+
+void BufferCacheRuntime::ReleasePrefetch(uint64_t position) {
+    prefetch_ring.Release(position, scheduler.CurrentTick());
+}
+
 StagingBufferRef BufferCacheRuntime::UploadStagingBuffer(size_t size) {
     return staging_pool.Request(size, MemoryUsage::Upload);
 }
@@ -878,15 +757,8 @@ void BufferCacheRuntime::FreeDeferredStagingBuffer(StagingBufferRef& ref) {
 
 bool BufferCacheRuntime::CanReorderUpload(const Buffer& buffer,
                                           std::span<const VideoCommon::BufferCopy> copies) {
-    if (videoSettings.disable_buffer_reorder) {
-        return false;
-    }
-    // Only safe when nothing in the submission being recorded reads the destination range.
-    // WorkerBeginUpload() already emits a queue-level barrier before reordered copies.
-    return std::ranges::all_of(copies, [&buffer](const VideoCommon::BufferCopy& copy) {
-        const VideoCommon::IR::BufferAccess dst = copy.Destination();
-        return dst.Fits(buffer.SizeBytes()) && !buffer.IsRegionUsed(dst.offset, dst.size);
-    });
+    return !videoSettings.disable_buffer_reorder &&
+           VideoCommon::CanMoveUploadAhead(buffer, copies);
 }
 
 void BufferCacheRuntime::PreCopyBarrier() {
@@ -1192,31 +1064,16 @@ ConvertedIndices BufferCacheRuntime::ConvertIndicesOnHost(PrimitiveTopology topo
                                                           IndexFormat index_format,
                                                           u32 num_indices, MTL::Buffer* buffer,
                                                           u32 source_offset) {
-    // Same output as IndexPass::Convert, corner order included: reversing it flips
-    // the facing and the quad is culled. Line loops stay on the GPU.
-    u32 primitives = 0;
-    u32 verts = 0;
-    switch (topology) {
-    case PrimitiveTopology::Quads:
-        primitives = num_indices / 4;
-        verts = 6;
-        break;
-    case PrimitiveTopology::QuadStrip:
-        primitives = num_indices >= 4 ? (num_indices - 2) / 2 : 0;
-        verts = 6;
-        break;
-    case PrimitiveTopology::TriangleFan:
-    case PrimitiveTopology::Polygon:
-        primitives = num_indices >= 3 ? num_indices - 2 : 0;
-        verts = 3;
-        break;
-    default:
+    // Same output as IndexPass::Convert. Line loops stay on the GPU.
+    const VideoCommon::IndexExpansion expansion = ExpansionOf(topology);
+    if (expansion == VideoCommon::IndexExpansion::None ||
+        expansion == VideoCommon::IndexExpansion::LineLoop) {
         return {};
     }
     // Large draws are cheaper on the GPU than on this thread.
-    static constexpr u32 MAX_HOST_OUTPUT = 1u << 18;
-    const u32 output = primitives * verts;
-    if (primitives == 0 || output > MAX_HOST_OUTPUT) {
+    static constexpr u64 MAX_HOST_OUTPUT = 1u << 18;
+    const u64 output = VideoCommon::ExpandedIndexCount(expansion, num_indices);
+    if (output == 0 || output > MAX_HOST_OUTPUT) {
         return {};
     }
     const u32 index_size = index_format == IndexFormat::UnsignedByte    ? 1
@@ -1227,66 +1084,18 @@ ConvertedIndices BufferCacheRuntime::ConvertIndicesOnHost(PrimitiveTopology topo
         u64{source_offset} + u64{num_indices} * index_size > buffer->length()) {
         return {};
     }
-    const size_t bytes = size_t{output} * sizeof(u32);
+    const size_t bytes = static_cast<size_t>(output) * sizeof(u32);
     const StagingBufferRef ref = staging_pool.Request(bytes, MemoryUsage::Upload);
     if (ref.buffer == nullptr || ref.mapped_span.size() < bytes || (ref.offset & 3u) != 0) {
         return {};
     }
-    const u8* const src = base + source_offset;
-    const auto read = [src, index_size](u32 at) -> u32 {
-        switch (index_size) {
-        case 1:
-            return src[at];
-        case 2: {
-            u16 value;
-            std::memcpy(&value, src + size_t{at} * 2, sizeof(value));
-            return value;
-        }
-        default: {
-            u32 value;
-            std::memcpy(&value, src + size_t{at} * 4, sizeof(value));
-            return value;
-        }
-        }
-    };
-    u32* const dst = reinterpret_cast<u32*>(ref.mapped_span.data());
-    if (verts == 3) {
-        const u32 first = read(0);
-        for (u32 id = 0; id < primitives; ++id) {
-            dst[id * 3 + 0] = first;
-            dst[id * 3 + 1] = read(id + 1);
-            dst[id * 3 + 2] = read(id + 2);
-        }
-    } else if (topology == PrimitiveTopology::Quads && index_size == 4) {
-        // The common case, without the per-index switch.
-        for (u32 id = 0; id < primitives; ++id) {
-            u32 q[4];
-            std::memcpy(q, src + size_t{id} * 16, sizeof(q));
-            u32* const out = dst + size_t{id} * 6;
-            out[0] = q[0];
-            out[1] = q[1];
-            out[2] = q[2];
-            out[3] = q[0];
-            out[4] = q[2];
-            out[5] = q[3];
-        }
-    } else {
-        static constexpr std::array<u32, 6> QUAD_CORNERS{0, 1, 2, 0, 2, 3};
-        static constexpr std::array<u32, 6> STRIP_CORNERS{0, 3, 1, 0, 2, 3};
-        const bool quads = topology == PrimitiveTopology::Quads;
-        const std::array<u32, 6>& corners = quads ? QUAD_CORNERS : STRIP_CORNERS;
-        const u32 stride = quads ? 4 : 2;
-        for (u32 id = 0; id < primitives; ++id) {
-            for (u32 k = 0; k < 6; ++k) {
-                dst[size_t{id} * 6 + k] = read(id * stride + corners[k]);
-            }
-        }
-    }
+    VideoCommon::ExpandGuestIndices(expansion, base + source_offset, index_size, num_indices, 0,
+                                    reinterpret_cast<u32*>(ref.mapped_span.data()));
     MemoryAllocator::FlushRange(ref.buffer, ref.offset, bytes);
     return ConvertedIndices{
         .buffer = ref.buffer,
         .offset = static_cast<u32>(ref.offset),
-        .num_indices = output,
+        .num_indices = static_cast<u32>(output),
         .valid = true,
     };
 }
@@ -1464,12 +1273,8 @@ void BufferCacheRuntime::BindHostUint8IndexBuffer(std::span<const u8> indices, u
     // Metal restarts on the type's all-ones value only, and only on strips.
     const bool remap = primitive_restart && SupportsPrimitiveRestart(draw_topology) &&
                        restart_index <= 0xFFu;
-    const u8 marker = static_cast<u8>(restart_index);
-    u8* const out = staging.mapped_span.data() + data_at;
-    for (size_t i = 0; i < indices.size(); ++i) {
-        const u16 value = remap && indices[i] == marker ? u16{0xFFFF} : u16{indices[i]};
-        std::memcpy(out + i * sizeof(u16), &value, sizeof(u16));
-    }
+    VideoCommon::WidenIndices(indices, remap, static_cast<u8>(restart_index),
+                              reinterpret_cast<u16*>(staging.mapped_span.data() + data_at));
     MemoryAllocator::FlushRange(staging.buffer, staging.offset + data_at, bytes);
 
     index_binding.buffer = staging.buffer;
@@ -1492,21 +1297,8 @@ bool BufferCacheRuntime::BindGeneratedIndexBuffer(PrimitiveTopology topology, u3
     // StagingBufferPool::Request throws if the power-of-two allocation exceeds
     // the device's maxBufferLength.
     static constexpr u64 MAX_GENERATED_INDICES = 16ULL * 1024 * 1024; // 64 MiB of u32 indices
-    const u64 expanded_count = [&]() -> u64 {
-        switch (topology) {
-        case PrimitiveTopology::Quads:
-            return (u64{count} / 4u) * 6u;
-        case PrimitiveTopology::QuadStrip:
-            return count >= 4u ? ((u64{count} - 2u) / 2u) * 6u : 0u;
-        case PrimitiveTopology::TriangleFan:
-        case PrimitiveTopology::Polygon:
-            return count >= 3u ? (u64{count} - 2u) * 3u : 0u;
-        case PrimitiveTopology::LineLoop:
-            return count >= 2u ? u64{count} + 1u : 0u;
-        default:
-            return u64{count};
-        }
-    }();
+    const VideoCommon::IndexExpansion expansion = ExpansionOf(topology);
+    const u64 expanded_count = VideoCommon::ExpandedIndexCount(expansion, count);
     if (expanded_count == 0) {
         return false;
     }
@@ -1534,7 +1326,8 @@ bool BufferCacheRuntime::BindGeneratedIndexBuffer(PrimitiveTopology topology, u3
 
     // The mapped span is only byte aligned, and an unaligned u32 store is undefined.
     boost::container::small_vector<u32, 256> indices(num_indices);
-    GenerateIndices(topology, first, count, indices);
+    VideoCommon::ExpandIndices(expansion, count, indices.data(),
+                               [first](u32 vertex) { return first + vertex; });
     std::memcpy(ref.mapped_span.data(), indices.data(), bytes);
     // Required on a discrete Mac, where Managed storage keeps separate copies.
     MemoryAllocator::FlushRange(ref.buffer, ref.offset, bytes);

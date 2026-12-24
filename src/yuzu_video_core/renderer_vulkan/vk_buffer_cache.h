@@ -3,11 +3,9 @@
 
 #pragma once
 
-#include <deque>
 #include <functional>
-#include <mutex>
 #include "yuzu_video_core/buffer_cache/buffer_cache_base.h"
-#include "yuzu_video_core/buffer_cache/readback_reference.h"
+#include "yuzu_video_core/buffer_cache/uniform_prefetch_ring.h"
 #include "yuzu_video_core/buffer_cache/memory_tracker_base.h"
 #include "yuzu_video_core/buffer_cache/usage_tracker.h"
 #include "yuzu_video_core/buffer_cache/view_index.h"
@@ -20,6 +18,14 @@
 #include "yuzu_video_core/vulkan_common/vulkan_memory_allocator.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
+namespace Common {
+struct ReadbackCpuReference;
+}
+
+namespace VideoCommon {
+class ReadbackShadowBudget;
+}
+
 namespace Vulkan {
 class Device;
 class DescriptorPool;
@@ -28,7 +34,6 @@ struct HostVertexBinding;
 
 class BufferCacheRuntime;
 struct ReadbackShadow;
-struct ReadbackShadowBudget;
 
 class Buffer : public VideoCommon::BufferBase {
     friend class BufferCacheRuntime;
@@ -337,7 +342,7 @@ public:
 
     bool AllocatePrefetch(u32 size, u32& offset, u8*& pointer);
     uint64_t PrefetchPosition() const noexcept {
-        return prefetch_head;
+        return prefetch_ring.Position();
     }
     void ReleasePrefetch(uint64_t position);
     void BindPrefetchedUniform(u32 offset, u32 size) {
@@ -374,19 +379,8 @@ private:
     u32 first_index_bias{};
     StreamUniformRef last_stream_uniform{};
 
-    static constexpr uint64_t PrefetchRingSize = uint64_t{32} << 20;
+    VideoCommon::UniformPrefetchRing<uint64_t{32} << 20> prefetch_ring;
     vk::Buffer prefetch_buffer;
-    std::span<u8> prefetch_span;
-    uint64_t prefetch_alignment{};
-    uint64_t prefetch_head{};
-    uint64_t prefetch_tail{};
-    uint64_t prefetch_released{};
-    std::mutex prefetch_mutex;
-    struct PrefetchRelease {
-        uint64_t position;
-        u64 tick;
-    };
-    std::deque<PrefetchRelease> prefetch_releases;
 
     std::shared_ptr<QuadArrayIndexBuffer> quad_array_index_buffer;
     std::shared_ptr<QuadStripIndexBuffer> quad_strip_index_buffer;
@@ -431,7 +425,7 @@ private:
     std::unique_ptr<ReadbackDeltaPass> readback_delta_pass;
     std::unique_ptr<TrackedReadbackPass> tracked_readback_pass;
     vk::Buffer write_track_bitmap;
-    std::shared_ptr<ReadbackShadowBudget> readback_shadow_budget;
+    std::shared_ptr<VideoCommon::ReadbackShadowBudget> readback_shadow_budget;
     ComputePassDescriptorQueue& readback_descriptor_queue;
     DescriptorPool& readback_descriptor_pool;
     bool differential_readback_enabled{true};

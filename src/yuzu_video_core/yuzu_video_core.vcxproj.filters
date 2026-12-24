@@ -264,6 +264,15 @@
     <ClInclude Include="buffer_cache\usage_tracker.h">
       <Filter>Header Files\buffer_cache</Filter>
     </ClInclude>
+    <ClInclude Include="buffer_cache\uniform_prefetch_ring.h">
+      <Filter>Header Files\buffer_cache</Filter>
+    </ClInclude>
+    <ClInclude Include="buffer_cache\readback_shadow.h">
+      <Filter>Header Files\buffer_cache</Filter>
+    </ClInclude>
+    <ClInclude Include="buffer_cache\index_expansion.h">
+      <Filter>Header Files\buffer_cache</Filter>
+    </ClInclude>
     <ClInclude Include="buffer_cache\view_index.h">
       <Filter>Header Files\buffer_cache</Filter>
     </ClInclude>
