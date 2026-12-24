@@ -268,17 +268,17 @@ void CheckOrdering(bool exact_readback) {
     Manager manager{rasterizer, gpu, textures, buffers, queries};
     std::atomic<unsigned> completed{};
     // Empty query fences must not submit or wait for the host GPU.
-    manager.SignalQueryFence([&] { ++completed; });
+    manager.SignalCompletedFence([&] { ++completed; });
     assert(completed == 1 && manager.host_fences == 0 && manager.waits == 0);
     assert(rasterizer.flushes == 0);
 
     queries.pending = true;
-    manager.SignalQueryFence([&] {
+    manager.SignalCompletedFence([&] {
         assert(queries.result.load(std::memory_order_acquire) == 42);
         assert(completed.fetch_add(1) == 1);
     });
     assert(completed == 1); // A pending GPU readback must never publish early.
-    manager.SignalQueryFence([&] { assert(completed.fetch_add(1) == 2); });
+    manager.SignalCompletedFence([&] { assert(completed.fetch_add(1) == 2); });
     assert(completed == 1); // A later stub cannot overtake an in-flight fence.
     assert(manager.host_fences == 1 && rasterizer.flushes == 1);
     // Changing the live setting must not alter retirement of already queued queries.
@@ -294,7 +294,7 @@ void CheckOrdering(bool exact_readback) {
         manager.ready.store(false);
         cache->pending = true;
         const unsigned before = completed;
-        manager.SignalQueryFence([&] { ++completed; });
+        manager.SignalCompletedFence([&] { ++completed; });
         assert(completed == before);
         manager.SignalGpu();
         manager.WaitForFence();
@@ -348,7 +348,7 @@ void CheckProtectedReadback(bool exact_readback) {
     // Query fences keep their slots alive until retirement in every mode.
     manager.ready.store(false);
     buffers.pending = true;
-    manager.SignalQueryFence([&] { ++completed; });
+    manager.SignalCompletedFence([&] { ++completed; });
     assert(completed == 2);
     manager.SignalGpu();
     manager.WaitForFence();
@@ -449,7 +449,7 @@ void BenchmarkEmpty() {
     constexpr unsigned count = 100000;
     unsigned completed = 0;
     const auto start = std::chrono::steady_clock::now();
-    for (unsigned i = 0; i < count; ++i) manager.SignalQueryFence([&] { ++completed; });
+    for (unsigned i = 0; i < count; ++i) manager.SignalCompletedFence([&] { ++completed; });
     const auto elapsed = std::chrono::steady_clock::now() - start;
     assert(completed == count && manager.host_fences == 0 && manager.waits == 0);
     std::printf("Empty query fences: %.1f ns/call, zero GPU submits/waits\n",
@@ -492,7 +492,7 @@ void CheckCheckpointReadback(bool exact_readback) {
     // flush, without a guest counter report or previously pending query data.
     queries.pending_on_presync = true;
     assert(!queries.HasUncommittedFlushes());
-    manager.SignalQueryFence([&] {
+    manager.SignalCompletedFence([&] {
         assert(queries.result.load(std::memory_order_acquire) == 42);
         completed.store(true, std::memory_order_release);
     });

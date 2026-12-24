@@ -119,7 +119,6 @@ public:
     void ApplyUniformPrefetch(size_t stage, u32 index,
                               const VideoCommon::UniformPrefetch& prefetch) override;
     void ResetUniformPrefetch(u64 position) override;
-    void FlushAll() override;
     void FlushRegion(DAddr addr, u64 size,
                      VideoCommon::CacheType which = VideoCommon::CacheType::All) override;
     void FlushNativeRegion(DAddr addr, u64 size) override;
@@ -128,7 +127,6 @@ public:
     u64 ComputeWriteEpoch() override;
     VideoCore::SharedPageAccess ObserveSharedPage(DAddr addr, u64 size) override;
     bool AwaitsProtectedDownload(DAddr addr, u64 size) override;
-    bool AwaitsProtectedBufferDownload(DAddr addr, u64 size) override;
     bool HasReadCachedProtectedDownloads() const override;
     void WaitProtectedBufferDownloads(DAddr addr, u64 size) override;
     bool CommitReadbacksForEarlySignal() override;
@@ -158,7 +156,6 @@ public:
     void UnmapMemory(DAddr addr, u64 size) override;
     void ModifyGPUMemory(size_t as_id, GPUVAddr addr, u64 size, bool preserve_contents = false) override;
     void SignalFence(std::function<void()>&& func) override;
-    void SignalMemoryOperationFence(std::function<void()>&& func) override;
     void WaitForFence() override;
     void SyncOperation(std::function<void()>&& func) override;
     void SignalSyncPoint(u32 value) override;

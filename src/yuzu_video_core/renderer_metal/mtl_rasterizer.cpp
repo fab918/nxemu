@@ -2033,8 +2033,6 @@ void RasterizerMetal::ResetUniformPrefetch(u64 position) {
     m_buffer_cache.ResetUniformPrefetch(position);
 }
 
-void RasterizerMetal::FlushAll() {}
-
 void RasterizerMetal::FlushRegion(DAddr addr, u64 size, CacheType which) {
     FlushRegionImpl(addr, size, which, false);
 }
@@ -2084,10 +2082,6 @@ bool RasterizerMetal::AwaitsProtectedDownload(DAddr addr, u64 size) {
     return ((!Settings::IsReadbackWaitSkipped() || m_buffer_cache.HasReadCachedProtectedDownloads()) &&
             m_buffer_cache.AwaitsProtectedDownload(addr, size)) ||
            m_coherence_manager.AnyQueryProtectedResultPages(addr, size);
-}
-
-bool RasterizerMetal::AwaitsProtectedBufferDownload(DAddr addr, u64 size) {
-    return m_coherence_manager.AwaitsProtectedBufferOrImageDownload(addr, size);
 }
 
 bool RasterizerMetal::HasReadCachedProtectedDownloads() const {
@@ -2443,19 +2437,14 @@ void RasterizerMetal::ModifyGPUMemory(size_t as_id, GPUVAddr addr, u64 size,
     m_texture_cache.UnmapGPUMemory(as_id, addr, size, preserve_contents);
 }
 
-// These four must go through FenceManager rather than flushing inline. Flushing
+// These must go through FenceManager rather than flushing inline. Flushing
 // on every guest fence signal removes all CPU/GPU overlap and slows the guest by
 // roughly two orders of magnitude.
 void RasterizerMetal::SignalFence(std::function<void()>&& func) {
     DrainPendingXfb(XfbDrain::ForGuestRead);
     // As on Vulkan: the guest signal waits for the host fence, the guest takes it as
     // the GPU being done with everything before it.
-    m_fence_manager.SignalQueryFence(std::move(func));
-}
-
-void RasterizerMetal::SignalMemoryOperationFence(std::function<void()>&& func) {
-    DrainPendingXfb(XfbDrain::ForGuestRead);
-    m_fence_manager.SignalMemoryOperationFence(std::move(func));
+    m_fence_manager.SignalCompletedFence(std::move(func));
 }
 
 void RasterizerMetal::WaitForFence() {

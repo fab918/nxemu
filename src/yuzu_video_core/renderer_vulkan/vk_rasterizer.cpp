@@ -967,8 +967,6 @@ void RasterizerVulkan::ResetUniformPrefetch(u64 position) {
     buffer_cache.ResetUniformPrefetch(position);
 }
 
-void RasterizerVulkan::FlushAll() {}
-
 void RasterizerVulkan::FlushRegion(DAddr addr, u64 size, VideoCommon::CacheType which) {
     FlushRegionImpl(addr, size, which, false);
 }
@@ -1019,10 +1017,6 @@ bool RasterizerVulkan::AwaitsProtectedDownload(DAddr addr, u64 size) {
     return ((!Settings::IsReadbackWaitSkipped() || buffer_cache.HasReadCachedProtectedDownloads()) &&
             buffer_cache.AwaitsProtectedDownload(addr, size)) ||
            query_cache.AwaitsProtectedResult(addr, size);
-}
-
-bool RasterizerVulkan::AwaitsProtectedBufferDownload(DAddr addr, u64 size) {
-    return coherence_manager.AwaitsProtectedBufferOrImageDownload(addr, size);
 }
 
 bool RasterizerVulkan::HasReadCachedProtectedDownloads() const {
@@ -1426,11 +1420,7 @@ void RasterizerVulkan::ModifyGPUMemory(size_t as_id, GPUVAddr addr, u64 size, bo
 }
 
 void RasterizerVulkan::SignalFence(std::function<void()>&& func) {
-    fence_manager.SignalQueryFence(std::move(func));
-}
-
-void RasterizerVulkan::SignalMemoryOperationFence(std::function<void()>&& func) {
-    fence_manager.SignalMemoryOperationFence(std::move(func));
+    fence_manager.SignalCompletedFence(std::move(func));
 }
 
 void RasterizerVulkan::WaitForFence() {
