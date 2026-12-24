@@ -2753,6 +2753,7 @@ void RasterizerMetal::TickFrame() {
         }
         deps.RecordFrameSample();
     }
+    m_fence_manager.TickFrame();
     // Required, or the bucketed staging cache holds its high-water mark for the
     // rest of the session - every converted index buffer takes one.
     m_staging_pool.TickFrame();

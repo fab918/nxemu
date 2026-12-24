@@ -221,6 +221,7 @@ add_library(video_core STATIC
     coalesced_memory_copy.h
     differential_memory_copy.h
     fence_manager.h
+    fence_profile.h
     gpu.cpp
     gpu.h
     gpu_thread.cpp

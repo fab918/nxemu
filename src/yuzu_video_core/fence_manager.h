@@ -14,6 +14,8 @@
 #include <utility>
 
 #include "yuzu_common/common_types.h"
+#include "yuzu_common/logging/log.h"
+#include "yuzu_video_core/fence_profile.h"
 #include "yuzu_video_core/parallel_readback_copy.h"
 #include "common/scope_exit.h"
 #include "common/thread.h"
@@ -60,6 +62,21 @@ public:
 
     FenceManager(const FenceManager&) = delete;
     FenceManager& operator=(const FenceManager&) = delete;
+
+    void TickFrame() {
+        if (!profiling) {
+            return;
+        }
+        std::string report;
+        {
+            std::scoped_lock lock{guard};
+            profile.Frame();
+            report = profile.Report(FenceProfile::Clock::now());
+        }
+        if (!report.empty()) {
+            LOG_INFO(HW_GPU, "Guest fences per frame: {}", report);
+        }
+    }
 
     void SignalOrdering() {
         std::scoped_lock lock{buffer_cache.mutex};
@@ -138,6 +155,8 @@ private:
         Fence fence;
         std::deque<std::function<void()>> operations;
         std::atomic<bool>* waiter{};
+        FenceDelay delay{};
+        FenceProfile::Clock::time_point queued{};
     };
 
     static void CompleteWaiter(std::atomic<bool>* waiter) {
@@ -167,8 +186,12 @@ private:
         // readbacks fault on CPU access, a readback alone does not either.
         const bool unprotected_flush =
             should_flush && (!buffer_cache.PendingDownloadsProtected() || unprotected_image_flush);
-        const bool delay_fence = force_delay || Settings::IsGpuReadbackExact() ||
-                                 unprotected_flush || pending_delayed_fences != 0;
+        const FenceDelay delay = force_delay                       ? FenceDelay::Requested
+                                 : Settings::IsGpuReadbackExact()  ? FenceDelay::Exact
+                                 : unprotected_flush               ? FenceDelay::Readback
+                                 : pending_delayed_fences != 0     ? FenceDelay::Behind
+                                                                   : FenceDelay::None;
+        const bool delay_fence = delay != FenceDelay::None;
 
         const bool can_complete_stub_inline =
             allow_stub_fast_path && delay_fence && !should_flush && queue.empty() &&
@@ -208,7 +231,12 @@ private:
             .fence{},
             .operations = std::exchange(uncommitted_operations, {}),
             .waiter = waiter,
+            .delay = delay,
         });
+        if (profiling) {
+            profile.Queued(delay);
+            entry.queued = FenceProfile::Clock::now();
+        }
         if (should_flush) {
             entry.fence = {scheduler.SubmitForFence(), false};
         }
@@ -262,6 +290,9 @@ private:
             {
                 std::scoped_lock lock(guard);
                 fence_in_flight = false;
+                if (profiling && current.delay != FenceDelay::None) {
+                    profile.Retired(current.delay, FenceProfile::Clock::now() - current.queued);
+                }
                 if (pending_delayed_fences != 0) {
                     --pending_delayed_fences;
                 }
@@ -319,6 +350,8 @@ private:
     // Guarded by guard; cleared only after callbacks.
     size_t pending_delayed_fences{};
     std::atomic<bool> wait_finished{};
+    const bool profiling{FenceProfile::IsRequested()};
+    FenceProfile profile;
 
     std::mutex guard;
     std::condition_variable cv;

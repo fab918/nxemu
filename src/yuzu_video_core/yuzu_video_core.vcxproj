@@ -154,6 +154,7 @@
     <ClInclude Include="engines\sw_blitter\blitter.h" />
     <ClInclude Include="engines\sw_blitter\converter.h" />
     <ClInclude Include="fence_manager.h" />
+    <ClInclude Include="fence_profile.h" />
     <ClInclude Include="framebuffer_config.h" />
     <ClInclude Include="frontend\emu_window.h" />
     <ClInclude Include="frontend\framebuffer_layout.h" />

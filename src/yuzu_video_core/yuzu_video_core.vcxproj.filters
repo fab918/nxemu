@@ -439,6 +439,9 @@
     <ClInclude Include="fence_manager.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="fence_profile.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="rare_readbacks.h">
       <Filter>Header Files</Filter>
     </ClInclude>

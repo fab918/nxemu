@@ -1671,6 +1671,7 @@ void RasterizerVulkan::TickFrame() {
         }
         deps.RecordFrameSample();
     }
+    fence_manager.TickFrame();
     staging_pool.TickFrame();
     query_cache.ReleaseIdleResultPages();
     {
