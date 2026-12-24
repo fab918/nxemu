@@ -15,6 +15,10 @@ add_executable(test_gpu_accuracy gpu_accuracy.cpp)
 target_include_directories(test_gpu_accuracy PRIVATE "${CMAKE_SOURCE_DIR}/src")
 nxemu_unit_test(test_gpu_accuracy LINUX)
 
+add_executable(test_gpu_sync_level gpu_sync_level.cpp)
+target_include_directories(test_gpu_sync_level PRIVATE "${CMAKE_SOURCE_DIR}/src")
+nxemu_unit_test(test_gpu_sync_level LINUX)
+
 add_executable(test_coherence_lifetime coherence/coherence_lifetime_test.cpp
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/lifetime/resource_lifetime.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/coherence/manager.cpp"
