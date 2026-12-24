@@ -16,7 +16,7 @@
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
-#include "yuzu_video_core/rasterizer_interface.h"
+#include "yuzu_video_core/rasterizer_core.h"
 #include "yuzu_video_core/renderer_vulkan/blit_image.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
@@ -85,8 +85,7 @@ private:
     Scheduler& scheduler;
 };
 
-class RasterizerVulkan final : public VideoCore::RasterizerInterface,
-                               protected VideoCommon::ChannelSetupCaches<VideoCommon::ChannelInfo> {
+class RasterizerVulkan final : public VideoCommon::RasterizerCore<RasterizerVulkan> {
 public:
     explicit RasterizerVulkan(Core::Frontend::EmuWindow& emu_window_, Tegra::GPU& gpu_,
                               Tegra::MaxwellDeviceMemoryManager& device_memory_,
@@ -94,14 +93,6 @@ public:
                               StateTracker& state_tracker_, Scheduler& scheduler_);
     ~RasterizerVulkan() override;
     void WaitForShaderBuilds() { pipeline_cache.WaitForBuilds(); }
-
-    struct FrameDraws {
-        u32 total;
-        u32 skipped; ///< Skipped while their pipeline compiles
-        bool new_render_targets; ///< Some image was drawn to for the first time
-    };
-    /// Returns the draws since the previous call
-    FrameDraws TakeFrameDraws();
 
     void Draw(bool is_indexed, u32 instance_count) override;
     bool DrawIndirect() override;
@@ -112,85 +103,81 @@ public:
     void DispatchCompute(const VideoCommon::IR::ComputeCommand& command) override;
     void ResetCounter(VideoCommon::QueryType type) override;
     void Query(const VideoCommon::IR::QueryCommand&) override;
-    void BindGraphicsUniformBuffer(size_t stage, u32 index, GPUVAddr gpu_addr, u32 size) override;
-    void DisableGraphicsUniformBuffer(size_t stage, u32 index) override;
-    bool PrefetchUniform(size_t stage, u32 index, DAddr device_addr, u32 max_size,
-                         VideoCommon::UniformPrefetch& prefetch) override;
-    u64 UniformPrefetchPosition() override;
-    void ApplyUniformPrefetch(size_t stage, u32 index,
-                              const VideoCommon::UniformPrefetch& prefetch) override;
-    void ResetUniformPrefetch(u64 position) override;
-    void FlushRegion(DAddr addr, u64 size,
-                     VideoCommon::CacheType which = VideoCommon::CacheType::All) override;
-    void FlushNativeRegion(DAddr addr, u64 size) override;
-    bool MayFlushSharedPage(DAddr addr, u64 size) override;
-    bool MayHaveComputeWrites(DAddr addr, u64 size) override;
-    u64 ComputeWriteEpoch() override;
-    VideoCore::SharedPageAccess ObserveSharedPage(DAddr addr, u64 size) override;
-    bool AwaitsProtectedDownload(DAddr addr, u64 size) override;
-    bool HasReadCachedProtectedDownloads() const override;
-    void WaitProtectedBufferDownloads(DAddr addr, u64 size) override;
-    bool CommitReadbacksForEarlySignal() override;
     bool HasPendingResult(DAddr addr, u64 size) override;
     void GpuWrittenResults(DAddr addr, u64 size,
                            std::vector<std::pair<DAddr, u64>>& ranges) override;
-    void FlushRegionImpl(DAddr addr, u64 size, VideoCommon::CacheType which, bool native_read);
-    bool MustFlushRegion(DAddr addr, u64 size,
-                         VideoCommon::CacheType which = VideoCommon::CacheType::All) override;
-    RasterizerDownloadArea GetFlushArea(DAddr addr, u64 size) override;
-    void InvalidateRegion(DAddr addr, u64 size,
-                          VideoCommon::CacheType which = VideoCommon::CacheType::All) override;
-    void InnerInvalidation(std::span<const std::pair<DAddr, std::size_t>> sequences) override;
-    void InnerConstBufferInvalidation(
-        std::span<const std::pair<DAddr, std::size_t>> sequences) override;
-    void OnCacheInvalidation(DAddr addr, u64 size) override;
-    void OnCoarseCacheInvalidation(DAddr addr, u64 size) override;
-    u64 OnCacheInvalidationAhead(DAddr addr, u64 size) override;
-    bool OnCPUWrite(DAddr addr, u64 size) override;
     bool IsCachedOnlyForQueryResults(DAddr addr, u64 size) const override;
-    bool IsReadCachedOnlyForQueryResults(DAddr addr, u64 size) const override;
     void WaitInPlaceReads(DAddr addr, u64 size) override;
     void ServiceInPlaceWaits() override;
     void StopInPlaceWaits() override;
-    void OnGuestSynchronization() override;
-    void InvalidateGPUCache() override;
-    void UnmapMemory(DAddr addr, u64 size) override;
-    void ModifyGPUMemory(size_t as_id, GPUVAddr addr, u64 size, bool preserve_contents = false) override;
-    void SignalFence(std::function<void()>&& func) override;
-    void WaitForFence() override;
-    void SyncOperation(std::function<void()>&& func) override;
-    void SignalSyncPoint(u32 value) override;
-    void SignalSyncPointPassedAtDecode(u32 value) override;
     void SignalReference() override;
-    void ReleaseFences(bool force = true) override;
     void ReleaseDrawLocks() override;
     void WaitForIdle() override;
     void FragmentBarrier() override;
     void TiledCacheBarrier() override;
     void FlushCommands() override;
-    void TickFrame() override;
     bool AccelerateConditionalRendering() override;
     bool TryFlushQueryResults(DAddr addr, u64 size) override;
-    bool AccelerateSurfaceCopy(const VideoCommon::IR::BlitSurface& src,
-                               const VideoCommon::IR::BlitSurface& dst,
-                               const VideoCommon::IR::BlitConfig& copy_config) override;
-    VideoCore::AccelerateDMAInterface& AccessAccelerateDMA() override;
-    void AccelerateInlineToMemory(GPUVAddr address, size_t copy_size,
-                                  std::span<const u8> memory) override;
-    void LoadDiskResources(u64 title_id, std::stop_token stop_loading,
-                           const VideoCore::DiskResourceLoadCallback& callback, std::string_view content_identity = {}, std::string_view game_path = {}, std::string_view game_context = {}, VideoCore::ShaderImportRequest* import = nullptr) override;
 
-    void InitializeChannel(Tegra::Control::ChannelState& channel) override;
 
-    void BindChannel(Tegra::Control::ChannelState& channel) override;
 
-    void ReleaseChannel(s32 channel_id) override;
 
     std::optional<FramebufferTextureInfo> AccelerateDisplay(const Tegra::FramebufferConfig& config,
                                                             VAddr framebuffer_addr,
                                                             u32 pixel_stride);
 
 private:
+    friend class VideoCommon::RasterizerCore<RasterizerVulkan>;
+
+    // What RasterizerCore asks
+    // clang-format off
+    [[nodiscard]] Tegra::GPU& Gpu() noexcept { return gpu; }
+    [[nodiscard]] Tegra::MaxwellDeviceMemoryManager& DeviceMemory() const noexcept { return device_memory; }
+    [[nodiscard]] VideoCommon::Coherence::Manager& CoherenceManager() noexcept { return coherence_manager; }
+    [[nodiscard]] VideoCommon::ResourceLifetimeManager& Lifetime() noexcept { return lifetime_manager; }
+    [[nodiscard]] Scheduler& GpuScheduler() noexcept { return scheduler; }
+    [[nodiscard]] StagingBufferPool& Staging() noexcept { return staging_pool; }
+    [[nodiscard]] TextureCache& Textures() noexcept { return texture_cache; }
+    [[nodiscard]] const TextureCache& Textures() const noexcept { return texture_cache; }
+    [[nodiscard]] BufferCache& Buffers() noexcept { return buffer_cache; }
+    [[nodiscard]] const BufferCache& Buffers() const noexcept { return buffer_cache; }
+    [[nodiscard]] PipelineCache& Pipelines() noexcept { return pipeline_cache; }
+    [[nodiscard]] FenceManager& Fences() noexcept { return fence_manager; }
+    [[nodiscard]] AccelerateDMA& DmaEngine() noexcept { return accelerate_dma; }
+    // clang-format on
+    static constexpr bool FLUSH_AREAS_INCLUDE_BUFFERS = false;
+
+    void FlushQueryResults(DAddr addr, u64 size) {
+        query_cache.FlushRegion(addr, size);
+    }
+    [[nodiscard]] bool HasUnwrittenQueryResults(DAddr addr, u64 size) {
+        return query_cache.IsRegionGpuModified(addr, size);
+    }
+    void DropQueryResults(DAddr addr, u64 size) {
+        query_cache.InvalidateRegion(addr, size);
+    }
+    void DropQueryResultsOnCpuWrite(DAddr, u64) {}
+    [[nodiscard]] bool ProtectsQueryResults(DAddr addr, u64 size) const {
+        return query_cache.AwaitsProtectedResult(addr, size);
+    }
+    [[nodiscard]] bool HoldsQueryResultPage(DAddr page) const {
+        return query_cache.HoldsResultPage(page);
+    }
+
+    void OnCpuWriteOutsideBuffers(DAddr addr, u64 size);
+    void PrepareGuestSignal() {}
+    void OnChannelCreated(Tegra::Control::ChannelState& channel) {
+        query_cache.CreateChannel(channel);
+    }
+    void OnChannelBound(Tegra::Control::ChannelState& channel);
+    void BeforeChannelReleased(s32 channel_id) {
+        query_cache.EraseChannel(channel_id);
+    }
+    void OnFrameEnd();
+    void AfterFrameEnd() {
+        query_cache.ReleaseIdleResultPages();
+    }
+
     static constexpr size_t MAX_TEXTURES = 192;
     static constexpr size_t MAX_IMAGES = 48;
     static constexpr size_t MAX_IMAGE_VIEWS = MAX_TEXTURES + MAX_IMAGES;
@@ -204,8 +191,6 @@ private:
     template <typename Func>
     void PrepareDraw(DrawArguments arguments, Func&&);
 
-    void InvalidateInner(std::span<const std::pair<DAddr, std::size_t>> sequences,
-                         bool const_buffer_uploads);
     [[nodiscard]] bool OthersWaitForDrawLocks() const noexcept;
 
     void DrawVtgAsCompute(const GraphicsPipeline* pipeline);
@@ -215,9 +200,6 @@ private:
     /// Before anything that reads or clears the dirty flags: the changes of the blocks
     /// set them instead of the register writes
     void TakeBlockChanges();
-
-    /// The current channel takes its state from these blocks, null without a channel
-    void SetDrawBlocks(const VideoCommon::IR::DrawBlocks* blocks);
 
     // Dynamic state of a draw (vk_draw_state.cpp)
     void UpdateDynamicStates(const VideoCommon::IR::DrawBlocks& blocks);
@@ -307,11 +289,7 @@ private:
     bool has_storage_writes{};
     VideoCommon::IR::BlockId previous_targets{};
     u32 draw_counter = 0;
-    u32 frame_draws = 0;
-    u32 frame_skipped_draws = 0;
     float depth_compare_offset = 0.0f;
-    /// State of the current channel and arguments of its last draw, null without a channel
-    const VideoCommon::IR::DrawBlocks* ir_draw{};
 };
 
 } // namespace Vulkan

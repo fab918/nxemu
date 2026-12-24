@@ -492,7 +492,7 @@ bool RasterizerMetal::PrepareDrawTargets() {
 }
 
 bool RasterizerMetal::SelectDrawPipeline(DrawContext& draw) {
-    ++m_frame_draws;
+    ++frame_draws;
     struct SkipCheckCtx {
         RasterizerMetal* self;
         const IndirectDraw* indirect;
@@ -522,7 +522,7 @@ bool RasterizerMetal::SelectDrawPipeline(DrawContext& draw) {
     GraphicsPipeline* const pipeline =
         m_pipeline_cache.CurrentGraphicsPipeline(can_skip_draw, &skip_ctx);
     if (pipeline == nullptr && m_pipeline_cache.SkippedUnfinished()) {
-        ++m_frame_skipped_draws;
+        ++frame_skipped_draws;
         return false;
     }
     if (pipeline == nullptr) {

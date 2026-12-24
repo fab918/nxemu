@@ -275,10 +275,6 @@ public:
     void InvalidateMemory(DAddr device_addr, u64 size);
 
     /// Records a proven full overwrite of [device_addr, device_addr + size) and invalidates caches.
-    void WriteMemoryProvenFull(DAddr device_addr, u64 size,
-                               Coherence::CommandClass kind = Coherence::CommandClass::CpuWrite,
-                               Coherence::AccessStage stage = Coherence::AccessStage::Host);
-
     void EngineWriteMemory(DAddr device_addr, u64 size);
 
     /// Engine write of constant buffer data before a draw. Raises no content signal: Maxwell3D

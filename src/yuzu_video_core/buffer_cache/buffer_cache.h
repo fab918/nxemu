@@ -174,16 +174,6 @@ void BufferCache<P>::WriteMemory(DAddr device_addr, u64 size) {
 }
 
 template <class P>
-void BufferCache<P>::WriteMemoryProvenFull(DAddr device_addr, u64 size,
-                                           Coherence::CommandClass kind,
-                                           Coherence::AccessStage stage) {
-    coherence_manager.RecordDeviceWrite(device_memory, device_addr, size,
-                                        [&] { return runtime.CurrentTick(); }, kind, stage,
-                                        Coherence::WriteCertainty::ProvenFull);
-    InvalidateMemory(device_addr, size);
-}
-
-template <class P>
 void BufferCache<P>::EngineWriteMemory(DAddr device_addr, u64 size) {
     coherence_manager.RecordDeviceWrite(device_memory, device_addr, size,
                                         [&] { return runtime.CurrentTick(); },

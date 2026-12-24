@@ -358,13 +358,6 @@ void RasterizerVulkan::TakeBlockChanges() {
     }
 }
 
-void RasterizerVulkan::SetDrawBlocks(const VideoCommon::IR::DrawBlocks* blocks) {
-    ir_draw = blocks;
-    buffer_cache.ir_draw = blocks;
-    texture_cache.ir_draw = blocks;
-    pipeline_cache.ir_draw = blocks;
-}
-
 void RasterizerVulkan::Draw([[maybe_unused]] bool is_indexed, u32 instance_count) {
     vtg_instance_count = instance_count;
     TakeBlockChanges();
@@ -941,95 +934,6 @@ void RasterizerVulkan::Query(const VideoCommon::IR::QueryCommand& command) {
                               coherence_manager.DependenciesEnabled() ? scheduler.CurrentTick() : 0);
 }
 
-void RasterizerVulkan::BindGraphicsUniformBuffer(size_t stage, u32 index, GPUVAddr gpu_addr,
-                                                 u32 size) {
-    buffer_cache.BindGraphicsUniformBuffer(stage, index, gpu_addr, size);
-}
-
-void Vulkan::RasterizerVulkan::DisableGraphicsUniformBuffer(size_t stage, u32 index) {
-    buffer_cache.DisableGraphicsUniformBuffer(stage, index);
-}
-
-bool RasterizerVulkan::PrefetchUniform(size_t stage, u32 index, DAddr device_addr, u32 max_size,
-                                       VideoCommon::UniformPrefetch& prefetch) {
-    return buffer_cache.PrefetchUniform(stage, index, device_addr, max_size, prefetch);
-}
-
-u64 RasterizerVulkan::UniformPrefetchPosition() {
-    return buffer_cache.UniformPrefetchPosition();
-}
-
-void RasterizerVulkan::ApplyUniformPrefetch(size_t stage, u32 index,
-                                            const VideoCommon::UniformPrefetch& prefetch) {
-    buffer_cache.ApplyUniformPrefetch(stage, index, prefetch);
-}
-
-void RasterizerVulkan::ResetUniformPrefetch(u64 position) {
-    buffer_cache.ResetUniformPrefetch(position);
-}
-
-void RasterizerVulkan::FlushRegion(DAddr addr, u64 size, VideoCommon::CacheType which) {
-    FlushRegionImpl(addr, size, which, false);
-}
-
-void RasterizerVulkan::FlushNativeRegion(DAddr addr, u64 size) {
-    FlushRegionImpl(addr, size, VideoCommon::CacheType::All, true);
-}
-
-void RasterizerVulkan::FlushRegionImpl(DAddr addr, u64 size, VideoCommon::CacheType which,
-                                      bool native_read) {
-    if (addr == 0 || size == 0) {
-        return;
-    }
-    // Registered pages retain the existing lock/download/fence path.
-    which = device_memory.FilterFlushCaches(addr, size, which);
-    if (False(which & (VideoCommon::CacheType::TextureCache |
-                       VideoCommon::CacheType::BufferCache |
-                       VideoCommon::CacheType::QueryCache))) {
-        return;
-    }
-    if (True(which & VideoCommon::CacheType::TextureCache)) {
-        std::scoped_lock lock{texture_cache.mutex};
-        texture_cache.DownloadMemory(addr, size, native_read);
-    }
-    if ((True(which & VideoCommon::CacheType::BufferCache))) {
-        std::scoped_lock lock{buffer_cache.mutex};
-        buffer_cache.DownloadMemory(addr, size);
-    }
-    if ((True(which & VideoCommon::CacheType::QueryCache))) {
-        query_cache.FlushRegion(addr, size);
-    }
-}
-
-bool RasterizerVulkan::MayFlushSharedPage(DAddr addr, u64 size) {
-    return buffer_cache.MayHaveGpuWrites(addr, size) ||
-           texture_cache.MayHaveUnpublishedReadImage(addr, size);
-}
-
-bool RasterizerVulkan::MayHaveComputeWrites(DAddr addr, u64 size) {
-    return coherence_manager.MayHaveComputeWrites(addr, size);
-}
-
-u64 RasterizerVulkan::ComputeWriteEpoch() {
-    return coherence_manager.ComputeWriteEpoch();
-}
-
-bool RasterizerVulkan::AwaitsProtectedDownload(DAddr addr, u64 size) {
-    return ((!Settings::IsReadbackWaitSkipped() || buffer_cache.HasReadCachedProtectedDownloads()) &&
-            buffer_cache.AwaitsProtectedDownload(addr, size)) ||
-           query_cache.AwaitsProtectedResult(addr, size);
-}
-
-bool RasterizerVulkan::HasReadCachedProtectedDownloads() const {
-    return buffer_cache.HasReadCachedProtectedDownloads() ||
-           texture_cache.HasReadCachedProtectedDownloads();
-}
-
-void RasterizerVulkan::WaitProtectedBufferDownloads(DAddr addr, u64 size) {
-    buffer_cache.WaitProtectedDownload(addr, size);
-    texture_cache.WaitProtectedDownload(addr, size);
-}
-
 bool RasterizerVulkan::HasPendingResult(DAddr addr, u64 size) {
     return query_cache.AwaitsProtectedResult(addr, size) && query_cache.HasPendingResult(addr, size);
 }
@@ -1041,158 +945,6 @@ void RasterizerVulkan::GpuWrittenResults(DAddr addr, u64 size,
         return;
     }
     query_cache.HostSyncedResults(addr, size, ranges);
-}
-
-bool RasterizerVulkan::CommitReadbacksForEarlySignal() {
-    // Without CPU faults on pending readbacks, fast readback accepts stale reads.
-    if (!device_memory.ProtectsReadCachedPages()) {
-        return true;
-    }
-    // Readbacks are protected when they are committed, and the CPU can read them as soon as
-    // the signal is published.
-    bool pending;
-    {
-        Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
-        pending = buffer_cache.HasUncommittedFlushes() || texture_cache.HasUncommittedFlushes();
-    }
-    if (pending) {
-        fence_manager.SignalReference();
-    }
-    Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
-    return !texture_cache.HasUnprotectedDownloads() && !buffer_cache.HasUnprotectedDownloads();
-}
-
-VideoCore::SharedPageAccess RasterizerVulkan::ObserveSharedPage(DAddr addr, u64 size) {
-    bool deferred = false;
-    {
-        std::scoped_lock lock{buffer_cache.mutex};
-        if (buffer_cache.IsRegionGpuModified(addr, size)) {
-            if (!buffer_cache.IsGpuModifiedRegionProtected(addr, size)) {
-                return VideoCore::SharedPageAccess::Flush;
-            }
-            if (!Settings::IsReadbackWaitSkipped() ||
-                buffer_cache.HasReadCachedProtectedDownloads()) {
-                deferred = true;
-            }
-        }
-    }
-    std::scoped_lock lock{texture_cache.mutex};
-    if (texture_cache.ObserveReadImages(addr, size)) {
-        return VideoCore::SharedPageAccess::Flush;
-    }
-    return deferred ? VideoCore::SharedPageAccess::Deferred : VideoCore::SharedPageAccess::Current;
-}
-
-bool RasterizerVulkan::MustFlushRegion(DAddr addr, u64 size, VideoCommon::CacheType which) {
-    which = device_memory.FilterFlushCaches(addr, size, which);
-    if ((True(which & VideoCommon::CacheType::BufferCache))) {
-        if (buffer_cache.MayHaveGpuWrites(addr, size)) {
-            std::scoped_lock lock{buffer_cache.mutex};
-            if (buffer_cache.IsRegionGpuModified(addr, size)) {
-                return true;
-            }
-        }
-    }
-    // Query results not yet written to guest memory must be flushed at any accuracy.
-    if (True(which & VideoCommon::CacheType::QueryCache) &&
-        query_cache.IsRegionGpuModified(addr, size)) {
-        return true;
-    }
-    if (!videoSettings.check_modified_textures) {
-        return false;
-    }
-    if (True(which & VideoCommon::CacheType::TextureCache)) {
-        std::scoped_lock lock{texture_cache.mutex};
-        return texture_cache.IsRegionGpuModified(addr, size);
-    }
-    return false;
-}
-
-RasterizerDownloadArea RasterizerVulkan::GetFlushArea(DAddr addr, u64 size) {
-    if (True(device_memory.FilterFlushCaches(addr, size, VideoCommon::CacheType::TextureCache))) {
-        std::scoped_lock lock{texture_cache.mutex};
-        std::optional<RasterizerDownloadArea> area = texture_cache.GetFlushArea(addr, size);
-        if (area) {
-            return *area;
-        }
-    }
-    RasterizerDownloadArea new_area{
-        .startAddress = Common::AlignDown(addr, Core::DEVICE_PAGESIZE),
-        .endAddress = Common::AlignUp(addr + size, Core::DEVICE_PAGESIZE),
-        .preemtive = true,
-    };
-    return new_area;
-}
-
-void RasterizerVulkan::InvalidateRegion(DAddr addr, u64 size, VideoCommon::CacheType which) {
-    if (addr == 0 || size == 0) {
-        return;
-    }
-    if (True(which & VideoCommon::CacheType::TextureCache)) {
-        std::scoped_lock lock{texture_cache.mutex};
-        texture_cache.WriteMemory(addr, size,
-                                  VideoCore::gpu_thread_role == VideoCore::GpuThreadRole::Draw);
-    }
-    if ((True(which & VideoCommon::CacheType::BufferCache))) {
-        std::scoped_lock lock{buffer_cache.mutex};
-        buffer_cache.WriteMemory(addr, size);
-    }
-    if ((True(which & VideoCommon::CacheType::QueryCache))) {
-        query_cache.InvalidateRegion(addr, size);
-    }
-    if ((True(which & VideoCommon::CacheType::ShaderCache))) {
-        pipeline_cache.InvalidateRegion(addr, size);
-    }
-}
-
-void RasterizerVulkan::InnerInvalidation(std::span<const std::pair<DAddr, std::size_t>> sequences) {
-    InvalidateInner(sequences, false);
-}
-
-void RasterizerVulkan::InnerConstBufferInvalidation(
-    std::span<const std::pair<DAddr, std::size_t>> sequences) {
-    InvalidateInner(sequences, true);
-}
-
-void RasterizerVulkan::InvalidateInner(std::span<const std::pair<DAddr, std::size_t>> sequences,
-                                       bool const_buffer_uploads) {
-    // Mostly constant buffer data written before a draw: skip the caches with nothing in those pages
-    VideoCommon::CacheType caches = VideoCommon::CacheType::None;
-    for (const auto& [addr, size] : sequences) {
-        caches |= device_memory.FilterFlushCaches(
-            addr, size,
-            VideoCommon::CacheType::TextureCache | VideoCommon::CacheType::QueryCache |
-                VideoCommon::CacheType::ShaderCache);
-    }
-    if (True(caches & VideoCommon::CacheType::TextureCache)) {
-        std::scoped_lock lock{texture_cache.mutex};
-        const bool keep_tracked = VideoCore::gpu_thread_role == VideoCore::GpuThreadRole::Draw;
-        for (const auto& [addr, size] : sequences) {
-            texture_cache.WriteMemory(addr, size, keep_tracked);
-        }
-    }
-    {
-        std::scoped_lock lock{buffer_cache.mutex};
-        for (const auto& [addr, size] : sequences) {
-            // Maxwell3D journals constant buffer uploads for the bindings that read them
-            if (const_buffer_uploads) {
-                buffer_cache.ConstBufferWriteMemory(addr, size);
-            } else {
-                buffer_cache.EngineWriteMemory(addr, size);
-            }
-        }
-    }
-    if (True(caches & VideoCommon::CacheType::QueryCache)) {
-        for (const auto& [addr, size] : sequences) {
-            query_cache.InvalidateRegion(addr, size);
-        }
-    }
-    if (True(caches & VideoCommon::CacheType::ShaderCache)) {
-        pipeline_cache.InvalidateRegions(sequences);
-    } else {
-        // Shaders marked for removal by an unmap still leave the lookup cache here
-        pipeline_cache.SyncGuestHost();
-    }
 }
 
 void RasterizerVulkan::WaitInPlaceReads(DAddr addr, u64 size) {
@@ -1284,41 +1036,6 @@ void RasterizerVulkan::StopInPlaceWaits() {
     in_place_wait_cv.notify_all();
 }
 
-bool RasterizerVulkan::OnCPUWrite(DAddr addr, u64 size) {
-    if (addr == 0 || size == 0) {
-        return false;
-    }
-
-    const VideoCommon::CacheType requested = VideoCommon::CacheType::BufferCache | VideoCommon::CacheType::TextureCache;
-    const VideoCommon::CacheType caches = device_memory.FilterFlushCaches(addr, size, requested);
-    if (False(caches & VideoCommon::CacheType::BufferCache)) {
-        if (coherence_mode == VideoCommon::Coherence::ManagerMode::Verify) [[unlikely]] {
-            (void)coherence_manager.CheckDeviceCpuWrite(device_memory, addr, size, false, false,
-                                                        true);
-        }
-    }
-
-    if (True(caches & VideoCommon::CacheType::BufferCache)) {
-        std::scoped_lock lock{buffer_cache.mutex};
-        if (buffer_cache.OnCPUWrite(addr, size)) {
-            return true;
-        }
-    }
-
-    if (True(caches & VideoCommon::CacheType::TextureCache)) {
-        std::scoped_lock lock{texture_cache.mutex};
-        texture_cache.WriteMemory(addr, size);
-    }
-
-    pipeline_cache.InvalidateRegion(addr, size);
-    if (caches != VideoCommon::CacheType::None) {
-        // Direct CPU fault handled without deferring to GPUDirtyMemoryManager / OnCacheInvalidation.
-        coherence_manager.RecordDeviceWrite(device_memory, addr, size,
-                                            [&] { return scheduler.CurrentTick(); });
-    }
-    return false;
-}
-
 bool RasterizerVulkan::IsCachedOnlyForQueryResults(DAddr addr, u64 size) const {
     // A page held for results holds one cached count, added before its bit is set and
     // removed after it is cleared
@@ -1333,123 +1050,8 @@ bool RasterizerVulkan::IsCachedOnlyForQueryResults(DAddr addr, u64 size) const {
     return true;
 }
 
-bool RasterizerVulkan::IsReadCachedOnlyForQueryResults(DAddr addr, u64 size) const {
-    // Other caches may track the page, but none needs a download on a CPU read
-    const DAddr end = addr + size;
-    for (DAddr page = Common::AlignDown(addr, Core::DEVICE_PAGESIZE); page < end;
-         page += Core::DEVICE_PAGESIZE) {
-        if (!query_cache.HoldsResultPage(page) ||
-            !device_memory.IsReadCachedOnce(page, Core::DEVICE_PAGESIZE)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-void RasterizerVulkan::OnGuestSynchronization() {
-    // Writes to pages already CPU-modified go unreported
-    buffer_cache.OnGuestSynchronization();
-    texture_cache.OnGuestSynchronization();
-}
-
-void RasterizerVulkan::OnCacheInvalidation(DAddr addr, u64 size) {
-    if (addr == 0 || size == 0) {
-        return;
-    }
-    {
-        std::scoped_lock lock{texture_cache.mutex};
-        texture_cache.WriteMemory(addr, size);
-    }
-    {
-        std::scoped_lock lock{buffer_cache.mutex};
-        buffer_cache.WriteMemory(addr, size);
-    }
-    pipeline_cache.InvalidateRegion(addr, size);
-}
-
-u64 RasterizerVulkan::OnCacheInvalidationAhead(DAddr addr, u64 size) {
-    if (addr == 0 || size == 0) {
-        return 0;
-    }
-    u64 invalidated = 0;
-    {
-        // Checks GPU writes and invalidates under one lock: a draw can not mark the range
-        // GPU-modified in between
-        std::scoped_lock lock{buffer_cache.mutex};
-        invalidated = buffer_cache.WriteMemoryAhead(addr, size);
-    }
-    return invalidated;
-}
-
-void RasterizerVulkan::OnCoarseCacheInvalidation(DAddr addr, u64 size) {
-    if (addr == 0 || size == 0) {
-        return;
-    }
-    const VideoCommon::CacheType caches = device_memory.FilterFlushCaches(
-        addr, size, VideoCommon::CacheType::BufferCache | VideoCommon::CacheType::TextureCache);
-    if (True(caches & VideoCommon::CacheType::TextureCache)) {
-        std::scoped_lock lock{texture_cache.mutex};
-        texture_cache.WriteMemory(addr, size);
-    }
-    if (True(caches & VideoCommon::CacheType::BufferCache)) {
-        std::scoped_lock lock{buffer_cache.mutex};
-        buffer_cache.CoarseWriteMemory(addr, size);
-    }
-    pipeline_cache.InvalidateRegion(addr, size);
-}
-
-void RasterizerVulkan::InvalidateGPUCache() {
-    gpu.InvalidateGPUCache();
-}
-
-void RasterizerVulkan::UnmapMemory(DAddr addr, u64 size) {
-    {
-        std::scoped_lock lock{texture_cache.mutex};
-        texture_cache.UnmapMemory(addr, size);
-    }
-    {
-        std::scoped_lock lock{buffer_cache.mutex};
-        buffer_cache.InvalidateMemory(addr, size);
-    }
-    pipeline_cache.OnCacheInvalidation(addr, size);
-}
-
-void RasterizerVulkan::ModifyGPUMemory(size_t as_id, GPUVAddr addr, u64 size, bool preserve_contents) {
-    {
-        std::scoped_lock lock{texture_cache.mutex};
-        texture_cache.UnmapGPUMemory(as_id, addr, size, preserve_contents);
-    }
-}
-
-void RasterizerVulkan::SignalFence(std::function<void()>&& func) {
-    fence_manager.SignalCompletedFence(std::move(func));
-}
-
-void RasterizerVulkan::WaitForFence() {
-    // The fence thread takes the cache locks
-    ReleaseDrawLocks();
-    fence_manager.WaitForFence();
-}
-
-void RasterizerVulkan::SyncOperation(std::function<void()>&& func) {
-    fence_manager.SyncOperation(std::move(func));
-}
-
-void RasterizerVulkan::SignalSyncPoint(u32 value) {
-    fence_manager.SignalSyncPoint(value);
-}
-
-void RasterizerVulkan::SignalSyncPointPassedAtDecode(u32 value) {
-    fence_manager.SignalSyncPointPassedAtDecode(value);
-}
-
 void RasterizerVulkan::SignalReference() {
     fence_manager.SignalReference();
-}
-
-void RasterizerVulkan::ReleaseFences(bool force) {
-    ReleaseDrawLocks();
-    fence_manager.WaitPendingFences(force);
 }
 
 bool RasterizerVulkan::OthersWaitForDrawLocks() const noexcept {
@@ -1622,6 +1224,32 @@ void RasterizerVulkan::TiledCacheBarrier() {
     }
 }
 
+void RasterizerVulkan::OnCpuWriteOutsideBuffers(DAddr addr, u64 size) {
+    if (coherence_mode == VideoCommon::Coherence::ManagerMode::Verify) [[unlikely]] {
+        (void)coherence_manager.CheckDeviceCpuWrite(device_memory, addr, size, false, false, true);
+    }
+}
+
+void RasterizerVulkan::OnChannelBound(Tegra::Control::ChannelState& channel) {
+    query_cache.BindToChannel(channel.bind_id);
+    state_tracker.ChangeChannel(channel);
+    state_tracker.InvalidateState();
+}
+
+void RasterizerVulkan::OnFrameEnd() {
+#ifdef NXEMU_VK_PASS_PROFILE
+    static const bool profile_passes = std::getenv("NXEMU_VK_PASS_CSV") != nullptr;
+    if (profile_passes) {
+        scheduler.Record([](vk::CommandBuffer) { GpuTimer::NextFrame(); });
+    }
+#endif
+    if (coherence_mode != VideoCommon::Coherence::ManagerMode::Off) [[unlikely]] {
+        coherence_manager.OnFrame();
+    }
+    pipeline_cache.RecordDiagnosticFrame();
+    draw_counter = 0;
+}
+
 void RasterizerVulkan::FlushCommands() {
     if (draw_counter == 0) {
         return;
@@ -1633,57 +1261,6 @@ void RasterizerVulkan::FlushCommands() {
         return;
     }
     scheduler.Flush();
-}
-
-RasterizerVulkan::FrameDraws RasterizerVulkan::TakeFrameDraws() {
-    bool new_render_targets{};
-    {
-        std::scoped_lock lock{texture_cache.mutex};
-        new_render_targets = texture_cache.TakeNewRenderTargets();
-    }
-    return {std::exchange(frame_draws, 0), std::exchange(frame_skipped_draws, 0),
-            new_render_targets};
-}
-
-void RasterizerVulkan::TickFrame() {
-#ifdef NXEMU_VK_PASS_PROFILE
-    static const bool profile_passes = std::getenv("NXEMU_VK_PASS_CSV") != nullptr;
-    if (profile_passes) {
-        scheduler.Record([](vk::CommandBuffer) { GpuTimer::NextFrame(); });
-    }
-#endif
-    if (coherence_mode != VideoCommon::Coherence::ManagerMode::Off) [[unlikely]] {
-        coherence_manager.OnFrame();
-    }
-    VideoCommon::IR::OnFrame();
-    pipeline_cache.RecordDiagnosticFrame();
-    draw_counter = 0;
-    if (lifetime_manager.GetStats().pending_objects != 0) {
-        lifetime_manager.RefreshTimelines();
-    }
-    if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
-        VideoCommon::Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
-        VideoCommon::TimelinePoint completed{};
-        completed.ticks[static_cast<std::size_t>(VideoCommon::QueueId::Graphics)] =
-            scheduler.GetMasterSemaphore().KnownGpuTick();
-        if (deps.PruneOnCompleteEnabled()) {
-            (void)deps.PruneCompleted(completed);
-        } else {
-            deps.CollectRetiredResources(completed);
-        }
-        deps.RecordFrameSample();
-    }
-    fence_manager.TickFrame();
-    staging_pool.TickFrame();
-    query_cache.ReleaseIdleResultPages();
-    {
-        std::scoped_lock lock{texture_cache.mutex};
-        texture_cache.TickFrame();
-    }
-    {
-        std::scoped_lock lock{buffer_cache.mutex};
-        buffer_cache.TickFrame();
-    }
 }
 
 bool RasterizerVulkan::AccelerateConditionalRendering() {
@@ -1725,53 +1302,6 @@ bool RasterizerVulkan::TryFlushQueryResults(DAddr addr, u64 size) {
     return query_cache.TryWriteResults(addr, size);
 }
 
-bool RasterizerVulkan::AccelerateSurfaceCopy(const VideoCommon::IR::BlitSurface& src,
-                                             const VideoCommon::IR::BlitSurface& dst,
-                                             const VideoCommon::IR::BlitConfig& copy_config) {
-    std::scoped_lock lock{texture_cache.mutex};
-    return texture_cache.BlitImage(dst, src, copy_config);
-}
-
-VideoCore::AccelerateDMAInterface& RasterizerVulkan::AccessAccelerateDMA() {
-    return accelerate_dma;
-}
-
-void RasterizerVulkan::AccelerateInlineToMemory(GPUVAddr address, size_t copy_size,
-                                                std::span<const u8> memory) {
-    VideoCommon::Coherence::ScopedDependencyCommand dep_cmd;
-    if (coherence_manager.DependenciesEnabled() && gpu_memory) [[unlikely]] {
-        VideoCommon::Coherence::PhysicalDependencyTracker& deps = coherence_manager.Dependencies();
-        dep_cmd.Begin(&deps, VideoCommon::Coherence::CommandDescriptor{
-                                 .kind = VideoCommon::Coherence::CommandClass::InlineUpload,
-                                 .tick = scheduler.CurrentTick(),
-                                 .mapping_gen = coherence_manager.MappingGeneration(),
-                                 .gpu_mapping_gen = gpu_memory->MappingGeneration(),
-                             });
-        deps.AddGuestAccess(*gpu_memory, device_memory, address, copy_size,
-                            VideoCommon::Coherence::AccessIntent::Write,
-                            VideoCommon::Coherence::AccessStage::Transfer);
-    }
-    std::optional<DAddr> cpu_addr = gpu_memory->GpuToCpuAddress(address);
-    if (!cpu_addr) [[unlikely]] {
-        gpu_memory->WriteBlock(address, memory.data(), copy_size);
-        return;
-    }
-    gpu_memory->WriteBlockUnsafe(address, memory.data(), copy_size);
-    {
-        std::unique_lock<Common::RecursiveMutex> lock{buffer_cache.mutex};
-        if (!buffer_cache.InlineMemory(*cpu_addr, copy_size, memory)) {
-            buffer_cache.EngineWriteMemory(*cpu_addr, copy_size);
-        }
-    }
-    {
-        std::scoped_lock lock_texture{texture_cache.mutex};
-        texture_cache.WriteMemory(*cpu_addr, copy_size,
-                                  VideoCore::gpu_thread_role == VideoCore::GpuThreadRole::Draw);
-    }
-    pipeline_cache.InvalidateRegion(*cpu_addr, copy_size);
-    query_cache.InvalidateRegion(*cpu_addr, copy_size);
-}
-
 std::optional<FramebufferTextureInfo> RasterizerVulkan::AccelerateDisplay(
     const Tegra::FramebufferConfig& config, DAddr framebuffer_addr, u32 pixel_stride) {
     if (!framebuffer_addr) {
@@ -1804,11 +1334,6 @@ std::optional<FramebufferTextureInfo> RasterizerVulkan::AccelerateDisplay(
     info.scaled_width = scaled ? resolution.ScaleUp(info.width) : info.width;
     info.scaled_height = scaled ? resolution.ScaleUp(info.height) : info.height;
     return info;
-}
-
-void RasterizerVulkan::LoadDiskResources(u64 title_id, std::stop_token stop_loading,
-                                         const VideoCore::DiskResourceLoadCallback& callback, std::string_view content_identity, [[maybe_unused]] std::string_view game_path, std::string_view game_context, VideoCore::ShaderImportRequest* import) {
-    pipeline_cache.LoadDiskResources(title_id, stop_loading, callback, content_identity, game_path, game_context, import);
 }
 
 void RasterizerVulkan::FlushWork(const VideoCommon::IR::DrawBlocks* draw) {
@@ -2023,44 +1548,4 @@ bool AccelerateDMA::ImageToImage(Tegra::MemoryManager& gpu_memory,
     return texture_cache.DmaImageToImage(copy_info, src, dst);
 }
 
-void RasterizerVulkan::InitializeChannel(Tegra::Control::ChannelState& channel) {
-    CreateChannel(channel);
-    {
-        Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
-        texture_cache.CreateChannel(channel);
-        buffer_cache.CreateChannel(channel);
-    }
-    pipeline_cache.CreateChannel(channel);
-    query_cache.CreateChannel(channel);
-}
-
-void RasterizerVulkan::BindChannel(Tegra::Control::ChannelState& channel) {
-    const s32 channel_id = channel.bind_id;
-    BindToChannel(channel_id);
-    {
-        Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
-        texture_cache.BindToChannel(channel_id);
-        buffer_cache.BindToChannel(channel_id);
-    }
-    pipeline_cache.BindToChannel(channel_id);
-    query_cache.BindToChannel(channel_id);
-    SetDrawBlocks(&channel.maxwell_3d->IrFrontend().Blocks());
-    state_tracker.ChangeChannel(channel);
-    state_tracker.InvalidateState();
-}
-
-void RasterizerVulkan::ReleaseChannel(s32 channel_id) {
-    EraseChannel(channel_id);
-    if (current_channel_id == UNSET_CHANNEL) {
-        // The blocks belong to the channel
-        SetDrawBlocks(nullptr);
-    }
-    {
-        Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
-        texture_cache.EraseChannel(channel_id);
-        buffer_cache.EraseChannel(channel_id);
-    }
-    pipeline_cache.EraseChannel(channel_id);
-    query_cache.EraseChannel(channel_id);
-}
 } // namespace Vulkan

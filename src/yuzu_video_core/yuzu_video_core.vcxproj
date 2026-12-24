@@ -206,6 +206,7 @@
     <ClInclude Include="query_cache\types.h" />
     <ClInclude Include="rare_readbacks.h" />
     <ClInclude Include="rasterizer_download_area.h" />
+    <ClInclude Include="rasterizer_core.h" />
     <ClInclude Include="rasterizer_interface.h" />
     <ClInclude Include="renderer_base.h" />
     <ClInclude Include="renderer_null\null_rasterizer.h" />
