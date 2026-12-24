@@ -3335,6 +3335,13 @@ public:
     /// Decode side: queues an executable method of a lowered HLE macro, past the shadow RAM.
     void FrontCallMethod(u32 method, u32 argument);
 
+    /// Decode side: queues a write to the constant buffer selected by the registers.
+    void FrontConstBufferData(std::span<const u32> words);
+
+    /// Decode side: queues an inline upload to a linear range for a lowered HLE macro.
+    /// Without data it writes zeros.
+    void FrontInlineUpload(GPUVAddr address, u32 size, const u32* data);
+
     void FrontMemoryWrite(GPUVAddr address, u64 size);
     void ConvertWriteRanges();
     void ClearWriteRanges();
@@ -3344,7 +3351,6 @@ public:
 
     /// Execute side: method calls made by HLE macros.
     void BackCallMethod(u32 method, u32 argument, bool is_last_call);
-    void BackCallMultiMethod(u32 method, const u32* base_start, u32 amount);
 
     /// Runs the queued methods on the execute side. Call it before anything that needs the
     /// execute side to be up to date: other engines, the puller, memory the stream writes.
@@ -3450,6 +3456,7 @@ private:
         StreamPrefetch = 6, ///< count is stage | index << 3; device address (2 words), size, offset
         StreamPrefetchReset = 7, ///< prefetch ring position (2 words)
         StreamBlocks = 8,  ///< GPU IR blocks from the decode side, see ir/maxwell_frontend.h
+        StreamInlineZeros = 9, ///< `count` words of inline_data that are all zero
     };
 
     static constexpr u32 MethodHeader(StreamKind kind, u32 method) {
@@ -3613,6 +3620,8 @@ private:
     std::unique_ptr<MacroEngine> macro_engine;
 
     Upload::State upload_state;
+    /// Data of the StreamInlineZeros entries
+    std::vector<u32> zero_words;
 
     alignas(64) VideoCommon::Bindings::LocalSignal undeclared_effects;
     VideoCommon::Bindings::UniformSignals uniform_signals;

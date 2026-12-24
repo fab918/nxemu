@@ -144,10 +144,10 @@ public:
         return false;
     }
 
-    /// HLE macros only. Decode side: when Execute only writes plain registers, queues them as
-    /// register writes instead of a macro call and returns true. The parameters are final.
-    /// Returning false must leave nothing queued, so decide before the first write.
-    virtual bool LowerToWrites([[maybe_unused]] const std::vector<u32>& parameters) {
+    /// HLE macros only. True when the macro never draws: Execute runs on the decode side with
+    /// final parameters, and queues what it does as register writes and commands. The other
+    /// functions below are for the macros that draw, which run on the execute side.
+    virtual bool OnlyWrites() const {
         return false;
     }
 
@@ -161,18 +161,6 @@ public:
     /// a clear method does. Macros that change draw state release them too.
     virtual bool ReleasesDrawLocks() const {
         return ChangesDrawState();
-    }
-
-    /// HLE macros only. False when Execute never draws or clears: the GPU IR queues its blocks
-    /// only before the macros that do.
-    virtual bool Draws() const {
-        return true;
-    }
-
-    /// HLE macros only. KindMask of the GPU IR blocks (see ir_types.h) that read a register
-    /// Execute leaves changed.
-    virtual u32 WrittenIrKinds() const {
-        return ~0U;
     }
 
     /// Passes every write Execute makes to Maxwell3D::FrontMemoryWrite, false when it can't name them

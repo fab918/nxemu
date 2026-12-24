@@ -6,6 +6,7 @@
 #include <tuple>
 #include "nxemu-video/video_settings.h"
 #include "common/bit_util.h"
+#include "common/div_ceil.h"
 #include "yuzu_common/common_types.h"
 #include "common/scope_exit.h"
 #include "common/asserts.h"
@@ -868,6 +869,47 @@ void Maxwell3D::FrontCallMethod(u32 method, u32 argument)
     FrontMethodCall(method, argument, argument);
 }
 
+void Maxwell3D::FrontConstBufferData(std::span<const u32> words)
+{
+    const u32 size = static_cast<u32>(words.size_bytes());
+    FrontMemoryWrite(front_regs.const_buffer.Address() + front_regs.const_buffer.offset, size);
+    front_regs.const_buffer.offset += size;
+    StreamHeader(StreamCBData, static_cast<u32>(words.size()));
+    stream.Append(words);
+    stream_writes_memory = true;
+}
+
+void Maxwell3D::FrontInlineUpload(GPUVAddr address, u32 size, const u32 * data)
+{
+    constexpr u32 linear_launch = 0x1011;
+    FrontWrite(MAXWELL3D_REG_INDEX(upload.line_length_in), size);
+    FrontWrite(MAXWELL3D_REG_INDEX(upload.line_count), 1);
+    FrontWrite(MAXWELL3D_REG_INDEX(upload.dest.address_high), static_cast<u32>(address >> 32));
+    FrontWrite(MAXWELL3D_REG_INDEX(upload.dest.address_low), static_cast<u32>(address));
+    constexpr u32 launch = MAXWELL3D_REG_INDEX(launch_dma);
+    front_regs.reg_array[launch] = linear_launch;
+    stream_run_open = false;
+    stream.Push(MethodHeader(StreamCall, launch), linear_launch);
+    const u32 words = Common::DivCeil(size, static_cast<u32>(sizeof(u32)));
+    if (data != nullptr)
+    {
+        StreamHeader(StreamInline, words);
+        stream.Append({data, words});
+    }
+    else
+    {
+        // An entry counts at most 24 bits of words
+        constexpr u32 max_words = 1U << 20;
+        for (u32 done = 0; done < words; done += max_words)
+        {
+            StreamHeader(StreamInlineZeros, std::min(max_words, words - done));
+        }
+    }
+    // Unlike the launches of the guest, this one tells the range it writes
+    FrontMemoryWrite(address, size);
+    stream_writes_memory = true;
+}
+
 void Maxwell3D::FrontMethodCall(u32 method, u32 argument, u32 nonshadow_argument)
 {
     switch (method)
@@ -1043,9 +1085,11 @@ bool Maxwell3D::StopUniformPrefetch()
 void Maxwell3D::FrontHLEMacro(CachedMacro * program, const std::vector<u32> & parameters,
                               u32 method)
 {
-    // Parameters the GPU may still write are read again later, so those keep the macro call
-    if (!current_macro_dirty && !current_macro_payload && program->LowerToWrites(parameters))
+    if (program->OnlyWrites())
     {
+        // Like a low level macro: it runs here, with the parameters the GPU may have written
+        FrontRefreshParameters();
+        program->Execute(parameters, method);
         return;
     }
     if (hle_count == hle_calls.size())
@@ -1060,7 +1104,7 @@ void Maxwell3D::FrontHLEMacro(CachedMacro * program, const std::vector<u32> & pa
     call.addresses.assign(macro_addresses.begin(), macro_addresses.end());
     call.dirty = current_macro_dirty;
     call.recheck = current_macro_payload && IsThreaded();
-    if ((ir_dirty & VideoCommon::IR::AllKinds) != 0 && (program->Draws() || ir_draw_queued)) [[unlikely]]
+    if ((ir_dirty & VideoCommon::IR::AllKinds) != 0) [[unlikely]]
     {
         // HLE macros draw and clear with the registers queued before them
         EmitIrBlocks();
@@ -1153,8 +1197,7 @@ void Maxwell3D::MarkIrKnown(std::span<const u32> registers)
 void Maxwell3D::FrontEffectsKnown(CachedMacro * program, const std::vector<u32> & parameters,
                                   bool dirty)
 {
-    // Its effects write the decode registers directly, without FrontWrite
-    ir_dirty |= VideoCommon::IR::UsesOf(static_cast<VideoCommon::IR::KindMask>(program->WrittenIrKinds() & VideoCommon::IR::AllKinds));
+    // Its effects write the decode registers directly, without FrontWrite: no block reads them
     if (stale_count == 0) [[likely]]
     {
         program->FrontEffects(parameters, dirty);
@@ -1522,25 +1565,8 @@ void Maxwell3D::RunBlock(StreamBlock * block)
 
 void Maxwell3D::BackCallMethod(u32 method, u32 argument, bool is_last_call)
 {
-    if (const VideoCommon::IR::KindMask kinds = static_cast<VideoCommon::IR::KindMask>(ir_uses[method] & VideoCommon::IR::AllKinds); kinds != 0) [[unlikely]]
-    {
-        draw_manager->IrFrontend().MarkWritten(kinds);
-    }
     ProcessDirtyRegisters(method, argument);
     ProcessMethodCall(method, argument);
-}
-
-void Maxwell3D::BackCallMultiMethod(u32 method, const u32 * base_start, u32 amount)
-{
-    if (method == MAXWELL3D_REG_INDEX(inline_data))
-    {
-        upload_state.ProcessData(base_start, amount);
-        return;
-    }
-    for (u32 i = 0; i < amount; i++)
-    {
-        BackCallMethod(method, base_start[i], i + 1 == amount);
-    }
 }
 
 void Maxwell3D::DrainStream(bool verify)
@@ -1625,6 +1651,15 @@ void Maxwell3D::RunWords(const u32 * words, size_t size, std::vector<HLECall> & 
             upload_state.ProcessData(words + pos, count);
             pos += count;
             break;
+        case StreamInlineZeros:
+            rasterizer->ReleaseDrawLocks();
+            undeclared_effects.Raise();
+            if (zero_words.size() < count)
+            {
+                zero_words.resize(count);
+            }
+            upload_state.ProcessData(zero_words.data(), count);
+            break;
         case StreamHLE:
         {
             // The dirty state was taken when the parameters were fetched. DmaPusher drains the
@@ -1653,9 +1688,6 @@ void Maxwell3D::RunWords(const u32 * words, size_t size, std::vector<HLECall> & 
             back_hle = &call;
             call.program->Execute(call.params, call.method);
             back_hle = nullptr;
-            // It writes registers directly: the IR builds their blocks again
-            draw_manager->IrFrontend().MarkWritten(static_cast<VideoCommon::IR::KindMask>(
-                call.program->WrittenIrKinds() & VideoCommon::IR::AllKinds));
             if (changes_draw_state)
             {
                 undeclared_effects.Raise();
@@ -1762,12 +1794,7 @@ void Maxwell3D::CallMultiMethod(u32 method, const u32 * base_start, u32 amount,
         {
             FrontStaleMethod(method);
         }
-        FrontMemoryWrite(front_regs.const_buffer.Address() + front_regs.const_buffer.offset,
-                         amount * sizeof(u32));
-        front_regs.const_buffer.offset += amount * static_cast<u32>(sizeof(u32));
-        StreamHeader(StreamCBData, amount);
-        stream.Append({base_start, amount});
-        stream_writes_memory = true;
+        FrontConstBufferData({base_start, amount});
         break;
     case MAXWELL3D_REG_INDEX(inline_data):
         StreamHeader(StreamInline, amount);

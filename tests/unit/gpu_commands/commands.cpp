@@ -1,3 +1,4 @@
+#include "common/div_ceil.h"
 #include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/buffer_cache/uniform_stream_reuse.h"
@@ -75,9 +76,11 @@ struct Macro {
   void AddCode(u32, u32) {}
 };
 struct Upload {
-  void ProcessExec(bool) {}
-  void ProcessData(u32) {}
-  void ProcessData(const u32 *, size_t) {}
+  unsigned execs{};
+  std::vector<u32> words;
+  void ProcessExec(bool) { ++execs; }
+  void ProcessData(u32 word) { words.push_back(word); }
+  void ProcessData(const u32 *data, size_t count) { words.insert(words.end(), data, data + count); }
 };
 #include "stream.inc"
 struct Fixture : Engines::EngineInterface {
@@ -132,6 +135,17 @@ struct Fixture : Engines::EngineInterface {
   } back;
   Back* back_queue = &back;
   void FrontHLEMacro(CachedMacro*, const std::vector<u32>&, u32);
+  void FrontConstBufferData(std::span<const u32>);
+  void FrontInlineUpload(GPUVAddr, u32, const u32*);
+  std::vector<u32> zero_words;
+  // The parameters as the GPU left them
+  std::vector<u32> macro_params, gpu_params;
+  void FrontRefreshParameters() {
+    if (current_macro_payload) {
+      ++refreshes;
+      macro_params = gpu_params;
+    }
+  }
   std::array<u32, 8> stale_regs{};
   u32 stale_count{};
   u32 stale_min{~u32{0}};
@@ -452,29 +466,47 @@ void MacroStreamTests() {
           "a prefetch reset kept the published uniform bindings");
   }
 
-  // Macros lowered to register writes keep the call when the GPU may write the parameters
+  // Macros that only write run on the decode side, with the parameters the GPU wrote
   struct Lowered : CachedMacro {
     Fixture& f;
     explicit Lowered(Fixture& f_) : f(f_) {}
-    void Execute(const std::vector<u32>& p, u32) override {
-      f.regs.reg_array[0x701] = p[0];
-    }
-    bool LowerToWrites(const std::vector<u32>& p) override {
-      f.FrontWrite(0x701, p[0]);
-      return true;
-    }
+    bool OnlyWrites() const override { return true; }
+    void Execute(const std::vector<u32>& p, u32) override { f.FrontWrite(0x701, p[0]); }
   };
   Fixture g;
   Lowered lowered(g);
-  g.FrontHLEMacro(&lowered, {5}, 0);
-  Check(g.hle_count == 0, "clean parameters did not lower to register writes");
+  g.macro_params = {5};
+  g.FrontHLEMacro(&lowered, g.macro_params, 0);
+  Check(g.hle_count == 0 && g.refreshes == 0, "clean parameters did not lower to register writes");
   g.DrainStream();
   Check(g.regs.reg_array[0x701] == 5, "lowered register write was lost");
   g.current_macro_payload = true;
-  g.FrontHLEMacro(&lowered, {6}, 0);
-  Check(g.hle_count == 1, "payload parameters were lowered before the GPU wrote them");
+  g.gpu_params = {6};
+  g.FrontHLEMacro(&lowered, g.macro_params, 0);
+  Check(g.hle_count == 0 && g.refreshes == 1, "payload parameters were not read again");
   g.DrainStream();
-  Check(g.regs.reg_array[0x701] == 6, "kept macro call did not run");
+  Check(g.regs.reg_array[0x701] == 6, "the macro ran before the GPU wrote its parameters");
+
+  // Uploads of zeros are queued without their data
+  {
+    Fixture z;
+    z.FrontInlineUpload(0x100001000, 0x1002, nullptr);
+    Check(z.stream.Size() < 16 && z.stream_write_ranges.size() == 1 &&
+              z.stream_write_ranges[0] ==
+                  std::pair<GPUVAddr, GPUVAddr>{0x100001000, 0x100002002} &&
+              !z.stream_writes_anywhere,
+          "an upload of zeros queued its data, or did not tell its range");
+    z.DrainStream();
+    Check(z.regs.upload.line_length_in == 0x1002 && z.regs.upload.line_count == 1 &&
+              z.regs.upload.dest.Address() == 0x100001000 && z.upload_state.execs == 1 &&
+              z.upload_state.words == std::vector<u32>(0x401),
+          "an upload of zeros did not run");
+    const u32 value = 7;
+    z.upload_state.words.clear();
+    z.FrontInlineUpload(0x2000, sizeof(value), &value);
+    z.DrainStream();
+    Check(z.upload_state.words == std::vector<u32>{7}, "an upload of a macro lost its data");
+  }
 
   // With a decode thread the fallback effects are not waited for: decode marks the registers
   // stale and the execute side keeps what Execute did

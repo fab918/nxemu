@@ -61,13 +61,7 @@ protected:
         u32 value;
     };
 
-    static void SetRegisters(Maxwell3D::Regs& regs, std::span<const RegisterWrite> writes) {
-        for (const RegisterWrite& write : writes) {
-            regs.reg_array[write.method] = write.value;
-        }
-    }
-
-    void FrontWriteRegisters(std::span<const RegisterWrite> writes) {
+    void WriteRegisters(std::span<const RegisterWrite> writes) {
         for (const RegisterWrite& write : writes) {
             maxwell3d.FrontWriteRegister(write.method, write.value);
         }
@@ -84,10 +78,6 @@ template <bool extended>
 class HLE_DrawArraysIndirect final : public HLEMacroImpl {
 public:
     explicit HLE_DrawArraysIndirect(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
-
-    u32 WrittenIrKinds() const override {
-        return 0;
-    }
 
     bool FrontMemoryWrites(const std::vector<u32>&, bool) override {
         return true;
@@ -209,10 +199,6 @@ class HLE_DrawIndexedIndirect final : public HLEMacroImpl {
 public:
     explicit HLE_DrawIndexedIndirect(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
-    u32 WrittenIrKinds() const override {
-        return 0;
-    }
-
     bool FrontMemoryWrites(const std::vector<u32>&, bool) override {
         return true;
     }
@@ -317,10 +303,6 @@ class HLE_MultiLayerClear final : public HLEMacroImpl {
 public:
     explicit HLE_MultiLayerClear(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
-    u32 WrittenIrKinds() const override {
-        return 0;
-    }
-
     bool ChangesDrawState() const override {
         // It writes clear_surface and clears, like the clear_surface method: both are declared
         return false;
@@ -355,10 +337,6 @@ public:
 class HLE_MultiDrawIndexedIndirectCount final : public HLEMacroImpl {
 public:
     explicit HLE_MultiDrawIndexedIndirectCount(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
-
-    u32 WrittenIrKinds() const override {
-        return 0;
-    }
 
     bool FrontMemoryWrites(const std::vector<u32>&, bool) override {
         constexpr u32 FallbackDrawIndexOffset = 0x648;
@@ -537,10 +515,6 @@ class HLE_DrawIndirectByteCount final : public HLEMacroImpl {
 public:
     explicit HLE_DrawIndirectByteCount(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
-    u32 WrittenIrKinds() const override {
-        return 0;
-    }
-
     bool FrontMemoryWrites(const std::vector<u32>&, bool) override {
         return true;
     }
@@ -595,134 +569,63 @@ private:
     }
 };
 
-class HLE_C713C83D8F63CCF3 final : public HLEMacroImpl {
+/// A macro that never draws: decode runs it, as register writes and commands
+class HLEWriteMacro : public HLEMacroImpl {
 public:
-    explicit HLE_C713C83D8F63CCF3(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
+    using HLEMacroImpl::HLEMacroImpl;
 
-    u32 WrittenIrKinds() const override {
-        return 0;
-    }
-
-    bool Draws() const override {
-        return false;
-    }
-
-    bool FrontMemoryWrites(const std::vector<u32>&, bool) override {
+    bool OnlyWrites() const override {
         return true;
     }
 
-    bool ChangesDrawState() const override {
-        return false;
-    }
+    void Execute(const std::vector<u32>& parameters, u32 method) override = 0;
+};
 
-    bool LowerToWrites(const std::vector<u32>& parameters) override {
-        FrontWriteRegisters(Writes(maxwell3d.front_regs, parameters));
-        return true;
-    }
-
-    void FrontEffects(const std::vector<u32>& parameters, bool) override {
-        SetRegisters(maxwell3d.front_regs, Writes(maxwell3d.front_regs, parameters));
-    }
+class HLE_C713C83D8F63CCF3 final : public HLEWriteMacro {
+public:
+    using HLEWriteMacro::HLEWriteMacro;
 
     void Execute(const std::vector<u32>& parameters, [[maybe_unused]] u32 method) override {
-        maxwell3d.RefreshParameters();
-        SetRegisters(maxwell3d.regs, Writes(maxwell3d.regs, parameters));
-    }
-
-private:
-    static std::array<RegisterWrite, 4> Writes(const Maxwell3D::Regs& regs,
-                                               const std::vector<u32>& parameters) {
-        const u32 address = regs.shadow_scratch[24];
-        return {{
+        const u32 address = maxwell3d.front_regs.shadow_scratch[24];
+        const std::array<RegisterWrite, 4> writes{{
             {MAXWELL3D_REG_INDEX(const_buffer.size), 0x7000},
             {MAXWELL3D_REG_INDEX(const_buffer.address_high), (address >> 24) & 0xFF},
             {MAXWELL3D_REG_INDEX(const_buffer.address_low), address << 8},
             {MAXWELL3D_REG_INDEX(const_buffer.offset), (parameters[0] & 0x3FFFFFFF) << 2},
         }};
+        WriteRegisters(writes);
     }
 };
 
-class HLE_D7333D26E0A93EDE final : public HLEMacroImpl {
+class HLE_D7333D26E0A93EDE final : public HLEWriteMacro {
 public:
-    explicit HLE_D7333D26E0A93EDE(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
-
-    u32 WrittenIrKinds() const override {
-        return 0;
-    }
-
-    bool Draws() const override {
-        return false;
-    }
-
-    bool FrontMemoryWrites(const std::vector<u32>&, bool) override {
-        return true;
-    }
-
-    bool ChangesDrawState() const override {
-        return false;
-    }
-
-    bool LowerToWrites(const std::vector<u32>& parameters) override {
-        FrontWriteRegisters(Writes(maxwell3d.front_regs, parameters));
-        return true;
-    }
-
-    void FrontEffects(const std::vector<u32>& parameters, bool) override {
-        SetRegisters(maxwell3d.front_regs, Writes(maxwell3d.front_regs, parameters));
-    }
+    using HLEWriteMacro::HLEWriteMacro;
 
     void Execute(const std::vector<u32>& parameters, [[maybe_unused]] u32 method) override {
-        maxwell3d.RefreshParameters();
-        SetRegisters(maxwell3d.regs, Writes(maxwell3d.regs, parameters));
-    }
-
-private:
-    static std::array<RegisterWrite, 3> Writes(const Maxwell3D::Regs& regs,
-                                               const std::vector<u32>& parameters) {
+        const Maxwell3D::Regs& regs = maxwell3d.front_regs;
         const size_t index = parameters[0];
         const u32 address = regs.shadow_scratch[42 + index];
-        return {{
+        const std::array<RegisterWrite, 3> writes{{
             {MAXWELL3D_REG_INDEX(const_buffer.size), regs.shadow_scratch[47 + index]},
             {MAXWELL3D_REG_INDEX(const_buffer.address_high), (address >> 24) & 0xFF},
             {MAXWELL3D_REG_INDEX(const_buffer.address_low), address << 8},
         }};
+        WriteRegisters(writes);
     }
 };
 
-class HLE_BindShader final : public HLEMacroImpl {
+class HLE_BindShader final : public HLEWriteMacro {
 public:
-    explicit HLE_BindShader(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
+    using HLEWriteMacro::HLEWriteMacro;
 
-    bool ChangesDrawState() const override {
-        // Games call it for every draw, most of the time with the program that is bound already.
-        // Execute tells the changes.
-        return false;
-    }
-
-    u32 WrittenIrKinds() const override {
-        return VideoCommon::IR::KindBit(VideoCommon::IR::BlockKind::Programs);
-    }
-
-    bool Draws() const override {
-        return false;
-    }
-
-    bool FrontMemoryWrites(const std::vector<u32>&, bool) override {
-        return true;
-    }
-
-    bool LowerToWrites(const std::vector<u32>& parameters) override {
-        if (parameters.size() < 5) {
-            return false;
-        }
+    void Execute(const std::vector<u32>& parameters, [[maybe_unused]] u32 method) override {
         const u32 index = parameters[0];
         const u32 bind_group = parameters[3] & 0x7F;
-        if (index >= NUM_PROGRAMS || bind_group >= Maxwell3D::Regs::MaxShaderStage) {
-            return false;
-        }
+        ASSERT_OR_EXECUTE(index < NUM_PROGRAMS && bind_group < Maxwell3D::Regs::MaxShaderStage,
+                          { return; });
         if (parameters[1] == maxwell3d.front_regs.shadow_scratch[28 + index]) {
             // Bound already: games call the macro for every draw
-            return true;
+            return;
         }
         const u32 address = parameters[4];
         const std::array<RegisterWrite, 6> writes{{
@@ -736,238 +639,72 @@ public:
             {MAXWELL3D_REG_INDEX(const_buffer.address_high), (address >> 24) & 0xFF},
             {MAXWELL3D_REG_INDEX(const_buffer.address_low), address << 8},
         }};
-        FrontWriteRegisters(writes);
+        WriteRegisters(writes);
         maxwell3d.FrontCallMethod(
             static_cast<u32>(MAXWELL3D_REG_INDEX(bind_groups[0].raw_config)) +
                 bind_group * static_cast<u32>(sizeof(Maxwell3D::Regs::BindGroup) / sizeof(u32)),
             0x11);
-        return true;
-    }
-
-    void FrontEffects(const std::vector<u32>& parameters, bool) override {
-        Maxwell3D::Regs& regs = maxwell3d.front_regs;
-        const u32 index = parameters[0];
-        if ((parameters[1] - regs.shadow_scratch[28 + index]) == 0) {
-            return;
-        }
-        regs.pipelines[index & 0xF].offset = parameters[2];
-        regs.shadow_scratch[28 + index] = parameters[1];
-        regs.shadow_scratch[34 + index] = parameters[2];
-        const u32 address = parameters[4];
-        regs.const_buffer.size = 0x10000;
-        regs.const_buffer.address_high = (address >> 24) & 0xFF;
-        regs.const_buffer.address_low = address << 8;
-        regs.bind_groups[parameters[3] & 0x7F].raw_config = 0x11;
-    }
-
-    void Execute(const std::vector<u32>& parameters, [[maybe_unused]] u32 method) override {
-        maxwell3d.RefreshParameters();
-        Maxwell3D::Regs& regs = maxwell3d.regs;
-        const u32 index = parameters[0];
-        if ((parameters[1] - regs.shadow_scratch[28 + index]) == 0) {
-            return;
-        }
-
-        regs.pipelines[index & 0xF].offset = parameters[2];
-        regs.shadow_scratch[28 + index] = parameters[1];
-        regs.shadow_scratch[34 + index] = parameters[2];
-
-        const u32 address = parameters[4];
-        Maxwell3D::Regs::ConstantBuffer& const_buffer = regs.const_buffer;
-        const_buffer.size = 0x10000;
-        const_buffer.address_high = (address >> 24) & 0xFF;
-        const_buffer.address_low = address << 8;
-
-        const size_t bind_group_id = parameters[3] & 0x7F;
-        Maxwell3D::Regs::BindGroup& bind_group = regs.bind_groups[bind_group_id];
-        bind_group.raw_config = 0x11;
-        maxwell3d.ProcessCBBind(bind_group_id);
     }
 
 private:
     static constexpr u32 NUM_PROGRAMS = 6;
 };
 
-class HLE_SetRasterBoundingBox final : public HLEMacroImpl {
+class HLE_SetRasterBoundingBox final : public HLEWriteMacro {
 public:
-    explicit HLE_SetRasterBoundingBox(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
-
-    u32 WrittenIrKinds() const override {
-        return 0;
-    }
-
-    bool Draws() const override {
-        return false;
-    }
-
-    bool FrontMemoryWrites(const std::vector<u32>&, bool) override {
-        return true;
-    }
-
-    void FrontEffects(const std::vector<u32>& parameters, bool) override {
-        Maxwell3D::Regs& regs = maxwell3d.front_regs;
-        const u32 raster_enabled = regs.conservative_raster_enable;
-        const u32 scratch_data = regs.shadow_scratch[52];
-        regs.raster_bounding_box.raw = parameters[0] & 0xFFFFF00F;
-        regs.raster_bounding_box.pad.Assign(scratch_data & raster_enabled);
-    }
+    using HLEWriteMacro::HLEWriteMacro;
 
     void Execute(const std::vector<u32>& parameters, [[maybe_unused]] u32 method) override {
-        maxwell3d.RefreshParameters();
-        const u32 raster_mode = parameters[0];
-        Maxwell3D::Regs& regs = maxwell3d.regs;
-        const u32 raster_enabled = maxwell3d.regs.conservative_raster_enable;
-        const u32 scratch_data = maxwell3d.regs.shadow_scratch[52];
-        regs.raster_bounding_box.raw = raster_mode & 0xFFFFF00F;
-        regs.raster_bounding_box.pad.Assign(scratch_data & raster_enabled);
+        const Maxwell3D::Regs& regs = maxwell3d.front_regs;
+        auto bounding_box = regs.raster_bounding_box;
+        bounding_box.raw = parameters[0] & 0xFFFFF00F;
+        bounding_box.pad.Assign(regs.shadow_scratch[52] & regs.conservative_raster_enable);
+        maxwell3d.FrontWriteRegister(MAXWELL3D_REG_INDEX(raster_bounding_box), bounding_box.raw);
     }
 };
 
 template <size_t base_size>
-class HLE_ClearConstBuffer final : public HLEMacroImpl {
+class HLE_ClearConstBuffer final : public HLEWriteMacro {
 public:
-    explicit HLE_ClearConstBuffer(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
-
-    u32 WrittenIrKinds() const override {
-        return 0;
-    }
-
-    bool Draws() const override {
-        return false;
-    }
-
-    bool FrontMemoryWrites(const std::vector<u32>& parameters, bool params_final) override {
-        if (!params_final) {
-            return false;
-        }
-        maxwell3d.FrontMemoryWrite(ParameterAddress(parameters), u64{parameters[2]} * 4 * sizeof(u32));
-        return true;
-    }
-
-    void FrontEffects(const std::vector<u32>& parameters, bool) override {
-        Maxwell3D::Regs& regs = maxwell3d.front_regs;
-        regs.const_buffer.size = static_cast<u32>(base_size);
-        regs.const_buffer.address_high = parameters[0];
-        regs.const_buffer.address_low = parameters[1];
-        // ProcessCBMultiData writes parameters[2] * 4 words
-        regs.const_buffer.offset = parameters[2] * 4 * static_cast<u32>(sizeof(u32));
-    }
+    using HLEWriteMacro::HLEWriteMacro;
 
     void Execute(const std::vector<u32>& parameters, [[maybe_unused]] u32 method) override {
-        maxwell3d.RefreshParameters();
         static constexpr std::array<u32, base_size> zeroes{};
-        Maxwell3D::Regs& regs = maxwell3d.regs;
-        regs.const_buffer.size = static_cast<u32>(base_size);
-        regs.const_buffer.address_high = parameters[0];
-        regs.const_buffer.address_low = parameters[1];
-        regs.const_buffer.offset = 0;
-        maxwell3d.ProcessCBMultiData(zeroes.data(), parameters[2] * 4);
+        const std::array<RegisterWrite, 4> writes{{
+            {MAXWELL3D_REG_INDEX(const_buffer.size), static_cast<u32>(base_size)},
+            {MAXWELL3D_REG_INDEX(const_buffer.address_high), parameters[0]},
+            {MAXWELL3D_REG_INDEX(const_buffer.address_low), parameters[1]},
+            {MAXWELL3D_REG_INDEX(const_buffer.offset), 0},
+        }};
+        WriteRegisters(writes);
+        const size_t words = std::min<size_t>(size_t{parameters[2]} * 4, zeroes.size());
+        maxwell3d.FrontConstBufferData({zeroes.data(), words});
     }
 };
 
-class HLE_ClearMemory final : public HLEMacroImpl {
+class HLE_ClearMemory final : public HLEWriteMacro {
 public:
-    explicit HLE_ClearMemory(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
-
-    u32 WrittenIrKinds() const override {
-        return 0;
-    }
-
-    bool Draws() const override {
-        return false;
-    }
-
-    bool FrontMemoryWrites(const std::vector<u32>& parameters, bool params_final) override {
-        if (!params_final) {
-            return false;
-        }
-        maxwell3d.FrontMemoryWrite(ParameterAddress(parameters), parameters[2]);
-        return true;
-    }
-
-    void FrontEffects(const std::vector<u32>& parameters, bool) override {
-        Maxwell3D::Regs& regs = maxwell3d.front_regs;
-        regs.upload.line_length_in = parameters[2];
-        regs.upload.line_count = 1;
-        regs.upload.dest.address_high = parameters[0];
-        regs.upload.dest.address_low = parameters[1];
-        regs.reg_array[MAXWELL3D_REG_INDEX(launch_dma)] = 0x1011;
-    }
+    using HLEWriteMacro::HLEWriteMacro;
 
     void Execute(const std::vector<u32>& parameters, [[maybe_unused]] u32 method) override {
-        maxwell3d.RefreshParameters();
-
-        const u32 needed_memory = parameters[2] / sizeof(u32);
-        if (needed_memory > zero_memory.size()) {
-            zero_memory.resize(needed_memory, 0);
-        }
-        Maxwell3D::Regs& regs = maxwell3d.regs;
-        regs.upload.line_length_in = parameters[2];
-        regs.upload.line_count = 1;
-        regs.upload.dest.address_high = parameters[0];
-        regs.upload.dest.address_low = parameters[1];
-        maxwell3d.BackCallMethod(static_cast<size_t>(MAXWELL3D_REG_INDEX(launch_dma)), 0x1011, true);
-        maxwell3d.BackCallMultiMethod(static_cast<u32>(MAXWELL3D_REG_INDEX(inline_data)),
-                                      zero_memory.data(), needed_memory);
+        maxwell3d.FrontInlineUpload(ParameterAddress(parameters), parameters[2], nullptr);
     }
-
-private:
-    std::vector<u32> zero_memory;
 };
 
-class HLE_TransformFeedbackSetup final : public HLEMacroImpl {
+class HLE_TransformFeedbackSetup final : public HLEWriteMacro {
 public:
-    explicit HLE_TransformFeedbackSetup(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
-
-    u32 WrittenIrKinds() const override {
-        return VideoCommon::IR::KindBit(VideoCommon::IR::BlockKind::TransformFeedback);
-    }
-
-    bool Draws() const override {
-        return false;
-    }
-
-    bool FrontMemoryWrites(const std::vector<u32>& parameters, bool params_final) override {
-        if (!params_final) {
-            return false;
-        }
-        maxwell3d.FrontMemoryWrite(ParameterAddress(parameters), sizeof(u32));
-        return true;
-    }
-
-    void FrontEffects(const std::vector<u32>& parameters, bool) override {
-        Maxwell3D::Regs& regs = maxwell3d.front_regs;
-        regs.transform_feedback_enabled = 1;
-        for (Maxwell3D::Regs::TransformFeedback::Buffer& buffer : regs.transform_feedback.buffers) {
-            buffer.start_offset = 0;
-        }
-        regs.upload.line_length_in = 4;
-        regs.upload.line_count = 1;
-        regs.upload.dest.address_high = parameters[0];
-        regs.upload.dest.address_low = parameters[1];
-        regs.reg_array[MAXWELL3D_REG_INDEX(launch_dma)] = 0x1011;
-        regs.reg_array[MAXWELL3D_REG_INDEX(inline_data)] =
-            regs.transform_feedback.controls[0].stride;
-    }
+    using HLEWriteMacro::HLEWriteMacro;
 
     void Execute(const std::vector<u32>& parameters, [[maybe_unused]] u32 method) override {
-        maxwell3d.RefreshParameters();
-
-        Maxwell3D::Regs& regs = maxwell3d.regs;
-        regs.transform_feedback_enabled = 1;
-        maxwell3d.dirty.pipeline_key_changed = true;
-        regs.transform_feedback.buffers[0].start_offset = 0;
-        regs.transform_feedback.buffers[1].start_offset = 0;
-        regs.transform_feedback.buffers[2].start_offset = 0;
-        regs.transform_feedback.buffers[3].start_offset = 0;
-
-        regs.upload.line_length_in = 4;
-        regs.upload.line_count = 1;
-        regs.upload.dest.address_high = parameters[0];
-        regs.upload.dest.address_low = parameters[1];
-        maxwell3d.BackCallMethod(static_cast<size_t>(MAXWELL3D_REG_INDEX(launch_dma)), 0x1011, true);
-        maxwell3d.BackCallMethod(static_cast<size_t>(MAXWELL3D_REG_INDEX(inline_data)),
-                             regs.transform_feedback.controls[0].stride, true);
+        using Buffer = Maxwell3D::Regs::TransformFeedback::Buffer;
+        maxwell3d.FrontWriteRegister(MAXWELL3D_REG_INDEX(transform_feedback_enabled), 1);
+        for (size_t i = 0; i < Maxwell3D::Regs::NumTransformFeedbackBuffers; ++i) {
+            const size_t offset = i * sizeof(Buffer) + offsetof(Buffer, start_offset);
+            maxwell3d.FrontWriteRegister(
+                static_cast<u32>(MAXWELL3D_REG_INDEX(transform_feedback) + offset / sizeof(u32)), 0);
+        }
+        const u32 stride = maxwell3d.front_regs.transform_feedback.controls[0].stride;
+        maxwell3d.FrontInlineUpload(ParameterAddress(parameters), sizeof(u32), &stride);
     }
 };
 
