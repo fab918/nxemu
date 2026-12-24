@@ -1118,18 +1118,16 @@ void BufferCache<P>::UnbindGraphicsStorageBuffers(size_t stage) {
 }
 
 template <class P>
-void BufferCache<P>::BindGraphicsStorageBuffer(size_t stage, size_t ssbo_index, u32 cbuf_index,
-                                               u32 cbuf_offset, bool is_written,
-                                               bool untracked_writes_only) {
+void BufferCache<P>::BindGraphicsStorageBuffer(size_t stage, size_t ssbo_index,
+                                               const Shader::StorageBufferDescriptor& desc) {
     channel_state->enabled_storage_buffers[stage] |= 1U << ssbo_index;
-    channel_state->written_storage_buffers[stage] |= (is_written ? 1U : 0U) << ssbo_index;
+    channel_state->written_storage_buffers[stage] |= (desc.is_written ? 1U : 0U) << ssbo_index;
     channel_state->untracked_storage_buffers[stage] |=
-        (SkipsWriteTracking(untracked_writes_only) ? 1U : 0U) << ssbo_index;
+        (SkipsWriteTracking(desc.untracked_writes_only) ? 1U : 0U) << ssbo_index;
 
     const Tegra::Engines::Maxwell3D::State::ShaderStageInfo& cbufs = maxwell3d->state.shader_stages[stage];
-    const GPUVAddr ssbo_addr = cbufs.const_buffers[cbuf_index].address + cbuf_offset;
-    channel_state->storage_buffers[stage][ssbo_index] =
-        StorageBufferBinding(ssbo_addr, cbuf_index, cbuf_offset, is_written);
+    const GPUVAddr ssbo_addr = cbufs.const_buffers[desc.cbuf_index].address + desc.cbuf_offset;
+    channel_state->storage_buffers[stage][ssbo_index] = StorageBufferBinding(ssbo_addr, desc);
 }
 
 template <class P>
@@ -1154,6 +1152,7 @@ std::pair<GPUVAddr, u32> BufferCache<P>::BindGraphicsStorageBufferRange(size_t s
         .device_addr = *device_addr,
         .size = aligned_size,
         .buffer_id = BufferId{},
+        .write_end = aligned_size,
     };
     return {aligned_gpu_addr, aligned_size};
 }
@@ -1275,27 +1274,27 @@ void BufferCache<P>::UnbindComputeStorageBuffers() {
 
 template <class P>
 void BufferCache<P>::BindComputeStorageBuffer(const VideoCommon::IR::ComputeCommand& launch_desc,
-                                              size_t ssbo_index, u32 cbuf_index, u32 cbuf_offset,
-                                              bool is_written, bool untracked_writes_only) {
+                                              size_t ssbo_index,
+                                              const Shader::StorageBufferDescriptor& desc) {
     if (ssbo_index >= channel_state->compute_storage_buffers.size()) [[unlikely]] {
         LOG_ERROR(HW_GPU, "Storage buffer index {} exceeds maximum storage buffer count",
                   ssbo_index);
         return;
     }
     channel_state->enabled_compute_storage_buffers |= 1U << ssbo_index;
-    channel_state->written_compute_storage_buffers |= (is_written ? 1U : 0U) << ssbo_index;
+    channel_state->written_compute_storage_buffers |= (desc.is_written ? 1U : 0U) << ssbo_index;
     channel_state->untracked_compute_storage_buffers |=
-        (SkipsWriteTracking(untracked_writes_only) ? 1U : 0U) << ssbo_index;
+        (SkipsWriteTracking(desc.untracked_writes_only) ? 1U : 0U) << ssbo_index;
 
-    ASSERT(launch_desc.Enabled(cbuf_index));
-    if (!launch_desc.Enabled(cbuf_index)) [[unlikely]] {
+    ASSERT(launch_desc.Enabled(desc.cbuf_index));
+    if (!launch_desc.Enabled(desc.cbuf_index)) [[unlikely]] {
         channel_state->compute_storage_buffers[ssbo_index] = NULL_BINDING;
         return;
     }
 
-    const GPUVAddr ssbo_addr = launch_desc.constant_buffer_addresses[cbuf_index] + cbuf_offset;
-    channel_state->compute_storage_buffers[ssbo_index] =
-        StorageBufferBinding(ssbo_addr, cbuf_index, cbuf_offset, is_written);
+    const GPUVAddr ssbo_addr =
+        launch_desc.constant_buffer_addresses[desc.cbuf_index] + desc.cbuf_offset;
+    channel_state->compute_storage_buffers[ssbo_index] = StorageBufferBinding(ssbo_addr, desc);
 }
 
 template <class P>
@@ -2171,11 +2170,7 @@ void BufferCache<P>::BindHostGraphicsStorageBuffers(size_t stage) {
         buffer.MarkUsage(offset, size);
 
         if (is_written) {
-            if (track_writes) {
-                MarkWrittenBuffer(binding.buffer_id, binding.device_addr, size);
-            } else {
-                MarkWrittenWithoutReadback(binding.buffer_id, binding.device_addr, size);
-            }
+            MarkWrittenStorageBuffer(binding, track_writes);
         }
 
         runtime.BindStorageBuffer(buffer, offset, size, is_written);
@@ -2303,11 +2298,7 @@ void BufferCache<P>::BindHostComputeStorageBuffers() {
 
         if (is_written) {
             const bool tracked = SetWriteTrackingSlot(write_slot++, binding.device_addr, 1);
-            if (track_writes) {
-                MarkWrittenBuffer(binding.buffer_id, binding.device_addr, size, tracked);
-            } else {
-                MarkWrittenWithoutReadback(binding.buffer_id, binding.device_addr, size);
-            }
+            MarkWrittenStorageBuffer(binding, track_writes, tracked);
         }
 
         runtime.BindStorageBuffer(buffer, offset, size, is_written);
@@ -2752,6 +2743,20 @@ void BufferCache<P>::MarkWrittenBuffer(BufferId buffer_id, DAddr device_addr, u3
     AddGpuModifiedRange(device_addr, size);
     AddUncommittedGpuModifiedRange(device_addr, size);
     MarkWrittenWithoutReadback(buffer_id, device_addr, size);
+}
+
+template <class P>
+void BufferCache<P>::MarkWrittenStorageBuffer(const Binding& binding, bool readback, bool tracked) {
+    if (binding.write_begin >= binding.write_end) {
+        return;
+    }
+    const DAddr device_addr = binding.device_addr + binding.write_begin;
+    const u32 size = binding.write_end - binding.write_begin;
+    if (readback) {
+        MarkWrittenBuffer(binding.buffer_id, device_addr, size, tracked);
+    } else {
+        MarkWrittenWithoutReadback(binding.buffer_id, device_addr, size);
+    }
 }
 
 template <class P>
@@ -3732,7 +3737,19 @@ void BufferCache<P>::RetireReplacedBuffers(std::span<const BufferId> replaced_id
 }
 
 template <class P>
-Binding BufferCache<P>::StorageBufferBinding(GPUVAddr ssbo_addr, u32 cbuf_index,
+Binding BufferCache<P>::StorageBufferBinding(GPUVAddr ssbo_addr,
+                                             const Shader::StorageBufferDescriptor& desc) const {
+    Binding binding =
+        ResolveStorageBuffer(ssbo_addr, desc.cbuf_index, desc.cbuf_offset, desc.is_written);
+    // The shader's offsets are from the aligned address, as the binding's
+    const Shader::StorageBufferWriteRange& range = desc.write_range;
+    binding.write_begin = range.bounded ? std::min(range.begin, binding.size) : 0;
+    binding.write_end = range.bounded ? std::min(range.end, binding.size) : binding.size;
+    return binding;
+}
+
+template <class P>
+Binding BufferCache<P>::ResolveStorageBuffer(GPUVAddr ssbo_addr, u32 cbuf_index,
                                              u32 cbuf_offset, bool is_written) const {
     const GPUVAddr gpu_addr = gpu_memory->Read<u64>(ssbo_addr);
     // The NVN driver buffer (index 0) is known to pack the SSBO address followed by its size,

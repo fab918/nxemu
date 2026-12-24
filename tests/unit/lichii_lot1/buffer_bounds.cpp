@@ -90,10 +90,12 @@ struct Notifications
     {
         ++calls;
     }
-    void Mark(DAddr, u32)
+    void Mark(DAddr address, u32 size)
     {
         ++calls;
+        marked = {address, size};
     }
+    std::pair<DAddr, u32> marked{};
     void InvalidateNativeReadRegion(DAddr, u32)
     {
         ++calls;
@@ -116,6 +118,14 @@ struct Notifications
     {
         return true;
     }
+};
+struct Binding
+{
+    DAddr device_addr{};
+    u32 size{};
+    BufferId buffer_id{};
+    u32 write_begin{};
+    u32 write_end{};
 };
 template <class P>
 struct BufferCache
@@ -177,6 +187,7 @@ struct BufferCache
     }
     void MarkWrittenBuffer(BufferId, DAddr, u32, bool tracked = false);
     void MarkWrittenWithoutReadback(BufferId, DAddr, u32);
+    void MarkWrittenStorageBuffer(const Binding &, bool readback, bool tracked = false);
     bool SynchronizeBuffer(Buffer &, DAddr, u32, boost::container::small_vector<BufferCopy, 4> &);
     bool SynchronizeBuffer(Buffer & buffer, DAddr address, u32 size)
     {
@@ -253,4 +264,14 @@ int main()
     Require(cache.memory_tracker.calls == 1 && cache.device_memory.calls == 1);
     Require(cache.gpu_writes.calls == 1 && cache.gpu_modified_ranges.calls == 1);
     Require(cache.uncommitted_gpu_modified_ranges.calls == 1);
+    // A storage buffer is only modified where its shader may write.
+    Binding storage{.device_addr = 65536, .size = 4096, .buffer_id = 1, .write_begin = 64, .write_end = 80};
+    cache.MarkWrittenStorageBuffer(storage, true);
+    Require(cache.gpu_writes.calls == 2 &&
+            cache.gpu_writes.marked == std::pair<DAddr, u32>(65536 + 64, 16));
+    cache.MarkWrittenStorageBuffer(storage, false);
+    Require(cache.gpu_writes.calls == 2 && cache.changed == 4);
+    storage.write_begin = storage.write_end = storage.size;
+    cache.MarkWrittenStorageBuffer(storage, true);
+    Require(cache.gpu_writes.calls == 2 && cache.changed == 4);
 }

@@ -629,8 +629,7 @@ bool RasterizerMetal::ConfigureComputeResources(
     m_buffer_cache.UnbindComputeStorageBuffers();
     u32 ssbo_index = 0;
     for (const Shader::StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
-        m_buffer_cache.BindComputeStorageBuffer(qmd, ssbo_index, desc.cbuf_index, desc.cbuf_offset,
-                                                desc.is_written, desc.untracked_writes_only);
+        m_buffer_cache.BindComputeStorageBuffer(qmd, ssbo_index, desc);
         ++ssbo_index;
     }
 

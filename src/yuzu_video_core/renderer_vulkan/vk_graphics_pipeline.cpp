@@ -1760,9 +1760,7 @@ void GraphicsPipeline::BindStorageBuffers(size_t stage) {
                 pointer_windows.words[desc.cbuf_offset * Shader::Backend::SPIRV::NUM_POINTER_WINDOW_WORDS + 2] = 0;
             }
         } else {
-            buffer_cache.BindGraphicsStorageBuffer(stage, ssbo_index, desc.cbuf_index,
-                                                   desc.cbuf_offset, desc.is_written,
-                                                   desc.untracked_writes_only);
+            buffer_cache.BindGraphicsStorageBuffer(stage, ssbo_index, desc);
         }
         ++ssbo_index;
     }
@@ -2518,9 +2516,7 @@ void GraphicsPipeline::ConfigureVtg(bool is_indexed) {
         size_t ssbo_index{};
         for (const Shader::StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
             ASSERT(desc.count == 1);
-            buffer_cache.BindGraphicsStorageBuffer(stage, ssbo_index, desc.cbuf_index,
-                                                   desc.cbuf_offset, desc.is_written,
-                                                   desc.untracked_writes_only);
+            buffer_cache.BindGraphicsStorageBuffer(stage, ssbo_index, desc);
             ++ssbo_index;
         }
         const std::array<Tegra::Engines::ConstBufferInfo, Maxwell::MaxConstBuffers>& cbufs{maxwell3d->state.shader_stages[stage].const_buffers};

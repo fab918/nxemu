@@ -243,9 +243,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
             m_buffer_cache.UnbindGraphicsStorageBuffers(stage);
             u32 ssbo_index = 0;
             for (const Shader::StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
-                m_buffer_cache.BindGraphicsStorageBuffer(stage, ssbo_index, desc.cbuf_index,
-                                                         desc.cbuf_offset, desc.is_written,
-                                                         desc.untracked_writes_only);
+                m_buffer_cache.BindGraphicsStorageBuffer(stage, ssbo_index, desc);
                 ++ssbo_index;
             }
         });
@@ -271,9 +269,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
                                    2] = 0;
                     }
                 } else {
-                    m_buffer_cache.BindGraphicsStorageBuffer(stage, ssbo_index, desc.cbuf_index,
-                                                             desc.cbuf_offset, desc.is_written,
-                                                             desc.untracked_writes_only);
+                    m_buffer_cache.BindGraphicsStorageBuffer(stage, ssbo_index, desc);
                 }
                 ++ssbo_index;
             }

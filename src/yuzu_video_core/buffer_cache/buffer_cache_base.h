@@ -39,6 +39,7 @@
 #include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/memory_manager.h"
+#include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/types.h"
 
@@ -83,6 +84,10 @@ struct Binding {
     /// buffer assembled from its parts
     GPUVAddr sparse_gpu_addr{};
     bool is_sparse{};
+    /// Bytes from device_addr a storage buffer may be written at, all of them unless the shader
+    /// proves less
+    u32 write_begin{};
+    u32 write_end{};
 };
 
 struct TextureBufferBinding : Binding {
@@ -600,8 +605,8 @@ public:
                                                             GPUVAddr gpu_addr, u32 size,
                                                             bool is_written);
 
-    void BindGraphicsStorageBuffer(size_t stage, size_t ssbo_index, u32 cbuf_index, u32 cbuf_offset,
-                                   bool is_written, bool untracked_writes_only);
+    void BindGraphicsStorageBuffer(size_t stage, size_t ssbo_index,
+                                   const Shader::StorageBufferDescriptor& desc);
 
     void UnbindGraphicsTextureBuffers(size_t stage);
 
@@ -611,8 +616,7 @@ public:
     void UnbindComputeStorageBuffers();
 
     void BindComputeStorageBuffer(const VideoCommon::IR::ComputeCommand& command, size_t ssbo_index,
-                                  u32 cbuf_index, u32 cbuf_offset, bool is_written,
-                                  bool untracked_writes_only);
+                                  const Shader::StorageBufferDescriptor& desc);
 
     void UnbindComputeTextureBuffers();
 
@@ -962,6 +966,8 @@ private:
     /// A tracked write is one the bitmap of written pages records
     void MarkWrittenBuffer(BufferId buffer_id, DAddr device_addr, u32 size, bool tracked = false);
 
+    void MarkWrittenStorageBuffer(const Binding& binding, bool readback, bool tracked = false);
+
     void MarkWrittenWithoutReadback(BufferId buffer_id, DAddr device_addr, u32 size);
 
     void NoteGpuWrite(DAddr device_addr, u64 size) {
@@ -1019,8 +1025,11 @@ private:
 
     void RetireReplacedBuffers(std::span<const BufferId> replaced_ids);
 
-    [[nodiscard]] Binding StorageBufferBinding(GPUVAddr ssbo_addr, u32 cbuf_index,
-                                               u32 cbuf_offset, bool is_written) const;
+    [[nodiscard]] Binding StorageBufferBinding(GPUVAddr ssbo_addr,
+                                               const Shader::StorageBufferDescriptor& desc) const;
+
+    [[nodiscard]] Binding ResolveStorageBuffer(GPUVAddr ssbo_addr, u32 cbuf_index, u32 cbuf_offset,
+                                               bool is_written) const;
 
     [[nodiscard]] TextureBufferBinding GetTextureBufferBinding(GPUVAddr gpu_addr, u32 size,
                                                                PixelFormat format);
