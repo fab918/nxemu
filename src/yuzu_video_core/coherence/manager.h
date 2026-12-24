@@ -244,15 +244,23 @@ public:
     Manager(const Manager&) = delete;
     Manager& operator=(const Manager&) = delete;
 
+    /// The dependency tracker checks the order of accesses. It is only in builds made with
+    /// NXEMU_DEPENDENCY_TRACKER: in the others every branch on DependenciesEnabled goes away.
     [[nodiscard]] PhysicalDependencyTracker& Dependencies() {
         if (!m_dependencies) [[unlikely]] {
             m_dependencies = std::make_unique<PhysicalDependencyTracker>();
         }
         return *m_dependencies;
     }
+#ifdef NXEMU_DEPENDENCY_TRACKER
     [[nodiscard]] bool DependenciesEnabled() const noexcept {
         return m_dependencies != nullptr && m_dependencies->Enabled();
     }
+#else
+    [[nodiscard]] static constexpr bool DependenciesEnabled() noexcept {
+        return false;
+    }
+#endif
     [[nodiscard]] std::uint64_t MappingGeneration() const noexcept {
         return m_mapping_generation.load(std::memory_order_acquire);
     }

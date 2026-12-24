@@ -22,10 +22,12 @@ constexpr std::uint64_t BitRange(std::uint32_t begin, std::uint32_t end) {
     return (all << begin) & (all >> (64 - end));
 }
 
+#ifdef NXEMU_DEPENDENCY_TRACKER
 bool EnvFlagEnabled(const char* name) noexcept {
     const char* value = std::getenv(name);
     return value != nullptr && value[0] != '\0' && std::strcmp(value, "0") != 0;
 }
+#endif
 
 } // namespace
 
@@ -39,6 +41,7 @@ Manager::Manager(bool enable_verify_tracking)
         m_active_page_bits = std::make_unique<std::atomic<std::uint64_t>[]>(kBitmapWords);
         m_alias_page_bits = std::make_unique<std::atomic<std::uint64_t>[]>(kBitmapWords);
     }
+#ifdef NXEMU_DEPENDENCY_TRACKER
     const bool enable_prune = EnvFlagEnabled("NXEMU_DEP_PRUNE");
     const bool enable_deps = EnvFlagEnabled("NXEMU_DEP_VERIFY") || enable_prune;
     if (enable_deps) {
@@ -59,13 +62,16 @@ Manager::Manager(bool enable_verify_tracking)
         }
         SetActiveDependencyTracker(m_dependencies.get());
     }
+#endif
     InstallBufferRangePageCallback();
 }
 
 Manager::~Manager() {
+#ifdef NXEMU_DEPENDENCY_TRACKER
     if (m_dependencies) {
         ClearActiveDependencyTracker(m_dependencies.get());
     }
+#endif
 }
 
 void Manager::InstallBufferRangePageCallback() {
