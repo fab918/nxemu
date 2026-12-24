@@ -213,8 +213,6 @@ private:
                             const VideoCommon::IR::VertexBuffersBlock& buffers);
     /// Viewport depths include the offset: a new one means new viewports
     void SetDepthCompareOffset(float offset);
-    /// Units of the depth bias on a device without 24 bit depth buffers
-    [[nodiscard]] float ScaleD24DepthBias(float units) const;
     void HandleTransformFeedback(const VideoCommon::IR::DrawBlocks& blocks);
 
     /// Host format of each guest vertex attribute type and size, VK_FORMAT_UNDEFINED until first used
