@@ -771,7 +771,7 @@ foreach(_part engine runtime)
     add_executable(test_conditional_${_part} conditional_rendering/${_part}.cpp
         "${_conditional_generated}/${_part}.inc")
     target_include_directories(test_conditional_${_part} PRIVATE "${_conditional_generated}"
-        "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/external/boost"
+        "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/boost"
         "${CMAKE_SOURCE_DIR}/external/fmt/include")
     target_link_libraries(test_conditional_${_part} PRIVATE nxemu_test_support Vulkan::Headers)
     if(NOT MSVC)
@@ -781,6 +781,10 @@ foreach(_part engine runtime)
     endif()
     nxemu_unit_test(test_conditional_${_part})
 endforeach()
+target_sources(test_conditional_engine PRIVATE
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/maxwell_lowering.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/state_changes.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/surface.cpp")
 
 # NCE write fault coalescing: production write streams and BufferCache::WriteMemoryAhead
 # against a page model
@@ -862,12 +866,15 @@ add_custom_command(
     VERBATIM)
 add_executable(test_gpu_commands gpu_commands/commands.cpp gpu_commands/queue_tests.cpp
     gpu_commands/command_stream.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/maxwell_lowering.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/state_changes.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/surface.cpp"
     "${_gpu_commands_generated}/engine.inc" "${_gpu_commands_generated}/dma.inc"
     "${_gpu_commands_generated}/baseline.inc" "${_gpu_commands_generated}/stream.inc"
         "${_gpu_commands_generated}/queue.inc" "${_gpu_commands_generated}/stop.inc"
         "${_gpu_commands_generated}/writes.inc")
 target_include_directories(test_gpu_commands PRIVATE "${_gpu_commands_generated}"
-    "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/boost"
     "${CMAKE_SOURCE_DIR}/external/fmt/include")
 target_link_libraries(test_gpu_commands PRIVATE nxemu_test_support)
 if(NOT MSVC)
@@ -877,6 +884,17 @@ if(NOT MSVC)
 endif()
 nxemu_unit_test(test_gpu_commands)
 set_tests_properties(test_gpu_commands PROPERTIES TIMEOUT 30)
+
+# The production Maxwell3D without a GPU: the commands the rasterizer gets. Not on macOS, where
+# linking the whole video core with the test stubs is not checked.
+if(NOT APPLE)
+    add_executable(test_engine_commands gpu_commands/engine_commands.cpp)
+    target_include_directories(test_engine_commands PRIVATE "${CMAKE_SOURCE_DIR}/src"
+        "${CMAKE_SOURCE_DIR}/src/yuzu_video_core" "${CMAKE_SOURCE_DIR}/src/nxemu-video"
+        "${CMAKE_SOURCE_DIR}/external/fmt/include" "${CMAKE_SOURCE_DIR}/external/boost")
+    target_link_libraries(test_engine_commands PRIVATE nxemu_test_support video_core)
+    nxemu_unit_test(test_engine_commands)
+endif()
 
 set(_texture_hotpaths_generated "${CMAKE_CURRENT_BINARY_DIR}/texture_hotpaths")
 add_custom_command(

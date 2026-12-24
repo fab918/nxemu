@@ -48,16 +48,6 @@ enum class QueryType : u32 {
     MaxQueryTypes,
 };
 
-// Comparison modes for Host Conditional Rendering
-enum class ComparisonMode : u32 {
-    False = 0,
-    True = 1,
-    Conditional = 2,
-    IfEqual = 3,
-    IfNotEqual = 4,
-    MaxComparisonMode,
-};
-
 // Reduction ops.
 enum class ReductionOp : u32 {
     RedAdd = 0,

@@ -2,16 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <array>
+#include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 #include "nxemu-video/video_settings.h"
 #include "common/asserts.h"
-#include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
-#include "yuzu_video_core/ir/ir_types.h"
+#include "yuzu_video_core/ir/maxwell_lowering.h"
 #include "yuzu_video_core/macro/macro.h"
 #include "yuzu_video_core/macro/macro_hle.h"
 #include "yuzu_video_core/macro/indirect_draw_count.h"
@@ -23,6 +23,11 @@ namespace Tegra {
 using Maxwell3D = Engines::Maxwell3D;
 
 namespace {
+
+using Topology = Maxwell3D::Regs::PrimitiveTopology;
+using VideoCommon::IR::IndirectArgs;
+using VideoCommon::IR::LowerArrayDraw;
+using VideoCommon::IR::LowerIndexedDraw;
 
 bool IsTopologySafe(Maxwell3D::Regs::PrimitiveTopology topology) {
     switch (topology) {
@@ -70,6 +75,30 @@ protected:
     Maxwell3D& maxwell3d;
 };
 
+/// Shaders take the draw parameters from the draw while the macro runs it, not from the uniform
+/// buffer the guest macro fills
+class HostDrawParameters {
+public:
+    using Type = Maxwell3D::HLEReplacementAttributeType;
+
+    HostDrawParameters(Maxwell3D& maxwell3d_, std::span<const std::pair<u32, Type>> parameters)
+        : maxwell3d{maxwell3d_} {
+        maxwell3d.engine_state = Maxwell3D::EngineHint::OnHLEMacro;
+        for (const auto& [offset, type] : parameters) {
+            maxwell3d.SetHLEReplacementAttributeType(0, offset, type);
+        }
+    }
+    ~HostDrawParameters() {
+        maxwell3d.engine_state = Maxwell3D::EngineHint::None;
+        maxwell3d.replace_table.clear();
+    }
+    HostDrawParameters(const HostDrawParameters&) = delete;
+    HostDrawParameters& operator=(const HostDrawParameters&) = delete;
+
+private:
+    Maxwell3D& maxwell3d;
+};
+
 /*
  * @note: these macros have two versions, a normal and extended version, with the extended version
  * also assigning the base vertex/instance.
@@ -83,10 +112,6 @@ public:
         return true;
     }
 
-    bool ChangesDrawState() const override {
-        return false;
-    }
-
     bool FrontEffectsUseParameters() const override {
         return false;
     }
@@ -98,86 +123,44 @@ public:
     }
 
     void Execute(const std::vector<u32>& parameters, [[maybe_unused]] u32 method) override {
-        SCOPE_EXIT {
-            if constexpr (extended) {
-                maxwell3d.regs.global_base_instance_index = 0;
-            }
-        };
-        Maxwell3D::Regs::PrimitiveTopology topology = static_cast<Maxwell3D::Regs::PrimitiveTopology>(parameters[0]);
+        std::optional<HostDrawParameters> host_parameters;
+        if constexpr (extended) {
+            static constexpr std::array replaced{
+                std::pair{0x640U, HostDrawParameters::Type::BaseInstance}};
+            host_parameters.emplace(maxwell3d, replaced);
+        }
+        const Topology topology = static_cast<Topology>(parameters[0]);
+        const u32 instance_mask = maxwell3d.GetMacroRegisters().instance_mask;
         // The GPU reads the arguments as one range: arguments split over separate memory are
         // taken as the macro received them
-        if (!maxwell3d.AnyParametersDirty() || !maxwell3d.IsMacroRangeContiguous(1, 4) ||
-            !IsTopologySafe(topology)) {
-            Fallback(parameters);
-            return;
-        }
-
-        Engines::DrawManager::IndirectParams& params = maxwell3d.draw_manager->GetIndirectParams();
-        params.is_byte_count = false;
-        params.is_indexed = false;
-        params.include_count = false;
-        params.count_start_address = 0;
-        params.indirect_start_address = maxwell3d.GetMacroAddress(1);
-        params.buffer_size = 4 * sizeof(u32);
-        params.max_draw_counts = 1;
-        params.stride = 0;
-
-        if constexpr (extended) {
-            maxwell3d.engine_state = Maxwell3D::EngineHint::OnHLEMacro;
-            maxwell3d.SetHLEReplacementAttributeType(
-                0, 0x640, Maxwell3D::HLEReplacementAttributeType::BaseInstance);
-        }
-
-        params.instance_mask = maxwell3d.GetRegisterValue(0xD1B);
-        const bool is_drawn = maxwell3d.draw_manager->DrawArrayIndirect(topology);
-        params.instance_mask = 0xFFFFFFFF;
-
-        if constexpr (extended) {
-            maxwell3d.engine_state = Maxwell3D::EngineHint::None;
-            maxwell3d.replace_table.clear();
-        }
-        if (!is_drawn) {
-            Fallback(parameters);
-        }
-    }
-
-private:
-    void Fallback(const std::vector<u32>& parameters) {
-        SCOPE_EXIT {
-            if (extended) {
-                maxwell3d.engine_state = Maxwell3D::EngineHint::None;
-                maxwell3d.replace_table.clear();
+        if (maxwell3d.AnyParametersDirty() && maxwell3d.IsMacroRangeContiguous(1, 4) &&
+            IsTopologySafe(topology)) {
+            const IndirectArgs indirect{
+                .is_byte_count = false,
+                .is_indexed = false,
+                .include_count = false,
+                .count_start_address = 0,
+                .indirect_start_address = maxwell3d.GetMacroAddress(1),
+                .buffer_size = 4 * sizeof(u32),
+                .max_draw_counts = 1,
+                .stride = 0,
+                .instance_mask = instance_mask,
+            };
+            if (maxwell3d.BackDrawIndirect(LowerArrayDraw(topology, 0, 0, 0, 0), indirect)) {
+                return;
             }
-        };
+        }
         maxwell3d.RefreshParameters();
-        const u32 instance_count = (maxwell3d.GetRegisterValue(0xD1B) & parameters[2]);
-
-        Maxwell3D::Regs::PrimitiveTopology topology = static_cast<Maxwell3D::Regs::PrimitiveTopology>(parameters[0]);
         const u32 vertex_first = parameters[3];
         const u32 vertex_count = parameters[1];
-
         if (!IsTopologySafe(topology) &&
             static_cast<size_t>(maxwell3d.GetMaxCurrentVertices()) <
                 static_cast<size_t>(vertex_first) + static_cast<size_t>(vertex_count)) {
             ASSERT_MSG(false, "Faulty draw!");
             return;
         }
-
-        const u32 base_instance = parameters[4];
-        if constexpr (extended) {
-            maxwell3d.regs.global_base_instance_index = base_instance;
-            maxwell3d.engine_state = Maxwell3D::EngineHint::OnHLEMacro;
-            maxwell3d.SetHLEReplacementAttributeType(
-                0, 0x640, Maxwell3D::HLEReplacementAttributeType::BaseInstance);
-        }
-
-        maxwell3d.draw_manager->DrawArray(topology, vertex_first, vertex_count, base_instance,
-                                          instance_count);
-
-        if constexpr (extended) {
-            maxwell3d.engine_state = Maxwell3D::EngineHint::None;
-            maxwell3d.replace_table.clear();
-        }
+        maxwell3d.BackDraw(LowerArrayDraw(topology, vertex_first, vertex_count, parameters[4],
+                                          instance_mask & parameters[2]));
     }
 };
 
@@ -194,10 +177,6 @@ public:
         return true;
     }
 
-    bool ChangesDrawState() const override {
-        return false;
-    }
-
     bool FrontEffectsUseParameters() const override {
         return false;
     }
@@ -210,118 +189,41 @@ public:
     }
 
     void Execute(const std::vector<u32>& parameters, [[maybe_unused]] u32 method) override {
-        Maxwell3D::Regs::PrimitiveTopology topology = static_cast<Maxwell3D::Regs::PrimitiveTopology>(parameters[0]);
+        std::optional<HostDrawParameters> host_parameters;
+        if constexpr (extended) {
+            static constexpr std::array replaced{
+                std::pair{0x640U, HostDrawParameters::Type::BaseVertex},
+                std::pair{0x644U, HostDrawParameters::Type::BaseInstance}};
+            host_parameters.emplace(maxwell3d, replaced);
+        }
+        const Topology topology = static_cast<Topology>(parameters[0]);
+        const Maxwell3D::MacroRegisters& registers = maxwell3d.GetMacroRegisters();
         // The GPU reads the arguments as one range: arguments split over separate memory are
         // taken as the macro received them
-        if (!maxwell3d.AnyParametersDirty() || !maxwell3d.IsMacroRangeContiguous(1, 5) ||
-            !IsTopologySafe(topology)) {
-            Fallback(parameters);
-            return;
+        if (maxwell3d.AnyParametersDirty() && maxwell3d.IsMacroRangeContiguous(1, 5) &&
+            IsTopologySafe(topology)) {
+            const u32 estimate = static_cast<u32>(maxwell3d.EstimateIndexBufferSize());
+            const IndirectArgs indirect{
+                .is_byte_count = false,
+                .is_indexed = true,
+                .include_count = false,
+                .count_start_address = 0,
+                .indirect_start_address = maxwell3d.GetMacroAddress(1),
+                .buffer_size = 5 * sizeof(u32),
+                .max_draw_counts = 1,
+                .stride = 0,
+                .instance_mask = registers.instance_mask,
+            };
+            if (maxwell3d.BackDrawIndirect(
+                    LowerIndexedDraw(topology, registers.index_buffer, 0, estimate, 0, 0, 0),
+                    indirect)) {
+                return;
+            }
         }
-
-        const u32 estimate = static_cast<u32>(maxwell3d.EstimateIndexBufferSize());
-        const u32 element_base = parameters[4];
-        const u32 base_instance = parameters[5];
-        maxwell3d.regs.vertex_id_base = element_base;
-        maxwell3d.regs.global_base_vertex_index = element_base;
-        maxwell3d.regs.global_base_instance_index = base_instance;
-        maxwell3d.dirty.flags[VideoCommon::Dirty::IndexBuffer] = true;
-        if constexpr (extended) {
-            maxwell3d.engine_state = Maxwell3D::EngineHint::OnHLEMacro;
-            maxwell3d.SetHLEReplacementAttributeType(
-                0, 0x640, Maxwell3D::HLEReplacementAttributeType::BaseVertex);
-            maxwell3d.SetHLEReplacementAttributeType(
-                0, 0x644, Maxwell3D::HLEReplacementAttributeType::BaseInstance);
-        }
-        Engines::DrawManager::IndirectParams& params = maxwell3d.draw_manager->GetIndirectParams();
-        params.is_byte_count = false;
-        params.is_indexed = true;
-        params.include_count = false;
-        params.count_start_address = 0;
-        params.indirect_start_address = maxwell3d.GetMacroAddress(1);
-        params.buffer_size = 5 * sizeof(u32);
-        params.max_draw_counts = 1;
-        params.stride = 0;
-        maxwell3d.dirty.flags[VideoCommon::Dirty::IndexBuffer] = true;
-        params.instance_mask = maxwell3d.GetRegisterValue(0xD1B);
-        const bool is_drawn = maxwell3d.draw_manager->DrawIndexedIndirect(topology, 0, estimate);
-        params.instance_mask = 0xFFFFFFFF;
-        maxwell3d.regs.vertex_id_base = 0x0;
-        maxwell3d.regs.global_base_vertex_index = 0x0;
-        maxwell3d.regs.global_base_instance_index = 0x0;
-        if constexpr (extended) {
-            maxwell3d.engine_state = Maxwell3D::EngineHint::None;
-            maxwell3d.replace_table.clear();
-        }
-        if (!is_drawn) {
-            Fallback(parameters);
-        }
-    }
-
-private:
-    void Fallback(const std::vector<u32>& parameters) {
         maxwell3d.RefreshParameters();
-        const u32 instance_count = (maxwell3d.GetRegisterValue(0xD1B) & parameters[2]);
-        const u32 element_base = parameters[4];
-        const u32 base_instance = parameters[5];
-        maxwell3d.regs.vertex_id_base = element_base;
-        maxwell3d.regs.global_base_vertex_index = element_base;
-        maxwell3d.regs.global_base_instance_index = base_instance;
-        maxwell3d.dirty.flags[VideoCommon::Dirty::IndexBuffer] = true;
-        if constexpr (extended) {
-            maxwell3d.engine_state = Maxwell3D::EngineHint::OnHLEMacro;
-            maxwell3d.SetHLEReplacementAttributeType(
-                0, 0x640, Maxwell3D::HLEReplacementAttributeType::BaseVertex);
-            maxwell3d.SetHLEReplacementAttributeType(
-                0, 0x644, Maxwell3D::HLEReplacementAttributeType::BaseInstance);
-        }
-
-        maxwell3d.draw_manager->DrawIndex(
-            static_cast<Tegra::Maxwell3D::Regs::PrimitiveTopology>(parameters[0]), parameters[3],
-            parameters[1], element_base, base_instance, instance_count);
-
-        maxwell3d.regs.vertex_id_base = 0x0;
-        maxwell3d.regs.global_base_vertex_index = 0x0;
-        maxwell3d.regs.global_base_instance_index = 0x0;
-        if constexpr (extended) {
-            maxwell3d.engine_state = Maxwell3D::EngineHint::None;
-            maxwell3d.replace_table.clear();
-        }
-    }
-};
-
-class HLE_MultiLayerClear final : public HLEMacroImpl {
-public:
-    explicit HLE_MultiLayerClear(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
-
-    bool ChangesDrawState() const override {
-        // It writes clear_surface and clears, like the clear_surface method: both are declared
-        return false;
-    }
-
-    bool ReleasesDrawLocks() const override {
-        return true;
-    }
-
-    bool FrontMemoryWrites(const std::vector<u32>&, bool) override {
-        return true;
-    }
-
-    void FrontEffects(const std::vector<u32>& parameters) override {
-        maxwell3d.front_regs.clear_surface.raw = parameters[0];
-    }
-
-    void Execute(const std::vector<u32>& parameters, [[maybe_unused]] u32 method) override {
-        maxwell3d.RefreshParameters();
-        ASSERT(parameters.size() == 1);
-
-        const Maxwell3D::Regs::ClearSurface clear_params{parameters[0]};
-        const u32 rt_index = clear_params.RT;
-        const u32 num_layers = maxwell3d.regs.rt[rt_index].depth;
-        ASSERT(clear_params.layer == 0);
-
-        maxwell3d.regs.clear_surface.raw = clear_params.raw;
-        maxwell3d.draw_manager->Clear(num_layers);
+        maxwell3d.BackDraw(LowerIndexedDraw(topology, registers.index_buffer, parameters[3],
+                                            parameters[1], parameters[4], parameters[5],
+                                            registers.instance_mask & parameters[2]));
     }
 };
 
@@ -339,24 +241,32 @@ public:
         return false;
     }
 
+    /// The macro of the guest gives each draw its index through the constant buffer, then clears
+    /// the vertex base. The host indirect draw leaves the registers the same way.
     void FrontEffects(const std::vector<u32>& parameters) override {
-        LeaveRegisters(maxwell3d.front_regs, parameters);
+        Maxwell3D::Regs& regs = maxwell3d.front_regs;
+        regs.vertex_id_base = 0;
+        if (parameters[0] < parameters[1]) {
+            regs.const_buffer.offset = DrawIndexOffset + sizeof(u32);
+        }
     }
 
     void Execute(const std::vector<u32>& parameters, [[maybe_unused]] u32 method) override {
-        SCOPE_EXIT {
-            LeaveRegisters(maxwell3d.regs, parameters);
-        };
-        const Maxwell3D::Regs::PrimitiveTopology topology = static_cast<Maxwell3D::Regs::PrimitiveTopology>(parameters[2]);
-        if (!IsTopologySafe(topology)) {
-            Fallback(parameters);
-            return;
-        }
-
         const u32 start_indirect = parameters[0];
         const u32 end_indirect = parameters[1];
         if (start_indirect >= end_indirect) {
             // Nothing to do.
+            return;
+        }
+        static constexpr std::array replaced{
+            std::pair{0x640U, HostDrawParameters::Type::BaseVertex},
+            std::pair{0x644U, HostDrawParameters::Type::BaseInstance},
+            std::pair{DrawIndexOffset, HostDrawParameters::Type::DrawID}};
+        const Topology topology = static_cast<Topology>(parameters[2]);
+        if (!IsTopologySafe(topology)) {
+            // Only the two bases come from the draw: its index is in the constant buffer
+            const HostDrawParameters host_parameters{maxwell3d, std::span{replaced}.first(2)};
+            DrawEach(parameters);
             return;
         }
 
@@ -372,47 +282,36 @@ public:
             return;
         }
         const u32 estimate = IndexCount(parameters, indirect_words, draw_count);
-        maxwell3d.dirty.flags[VideoCommon::Dirty::IndexBuffer] = true;
-        Engines::DrawManager::IndirectParams& params = maxwell3d.draw_manager->GetIndirectParams();
-        params.is_byte_count = false;
-        params.is_indexed = true;
-        // MoltenVK implements an indirect count by interrupting the render pass
-        // for a compute conversion. A CPU-known count can use ordinary indirect
-        // draws without a readback or that conversion. GPU-written arguments
-        // retain the original indirect-count path.
-        params.include_count = !known_count.has_value();
-        params.count_start_address = maxwell3d.GetMacroAddress(4);
-        params.indirect_start_address = maxwell3d.GetMacroAddress(5);
-        params.buffer_size = stride * draw_count;
-        params.max_draw_counts = known_count ? *known_count : draw_count;
-        params.stride = stride;
-        maxwell3d.dirty.flags[VideoCommon::Dirty::IndexBuffer] = true;
-        maxwell3d.engine_state = Maxwell3D::EngineHint::OnHLEMacro;
-        maxwell3d.SetHLEReplacementAttributeType(
-            0, 0x640, Maxwell3D::HLEReplacementAttributeType::BaseVertex);
-        maxwell3d.SetHLEReplacementAttributeType(
-            0, 0x644, Maxwell3D::HLEReplacementAttributeType::BaseInstance);
-        maxwell3d.SetHLEReplacementAttributeType(0, 0x648,
-                                                 Maxwell3D::HLEReplacementAttributeType::DrawID);
-        const bool is_drawn = maxwell3d.draw_manager->DrawIndexedIndirect(topology, 0, estimate);
-        maxwell3d.engine_state = Maxwell3D::EngineHint::None;
-        maxwell3d.replace_table.clear();
+        const IndirectArgs indirect{
+            .is_byte_count = false,
+            .is_indexed = true,
+            // MoltenVK implements an indirect count by interrupting the render pass
+            // for a compute conversion. A CPU-known count can use ordinary indirect
+            // draws without a readback or that conversion. GPU-written arguments
+            // retain the original indirect-count path.
+            .include_count = !known_count.has_value(),
+            .count_start_address = maxwell3d.GetMacroAddress(4),
+            .indirect_start_address = maxwell3d.GetMacroAddress(5),
+            .buffer_size = stride * draw_count,
+            .max_draw_counts = known_count ? *known_count : draw_count,
+            .stride = stride,
+        };
+        bool is_drawn;
+        {
+            const HostDrawParameters host_parameters{maxwell3d, replaced};
+            is_drawn = maxwell3d.BackDrawIndirect(
+                LowerIndexedDraw(topology, maxwell3d.GetMacroRegisters().index_buffer, 0, estimate,
+                                 0, 0, 0),
+                indirect);
+        }
         if (!is_drawn) {
-            Fallback(parameters);
+            const HostDrawParameters host_parameters{maxwell3d, std::span{replaced}.first(2)};
+            DrawEach(parameters);
         }
     }
 
 private:
     static constexpr u32 DrawIndexOffset = 0x648;
-
-    /// The macro of the guest gives each draw its index through the constant buffer, then clears
-    /// the vertex base. The host indirect draw leaves the registers the same way.
-    static void LeaveRegisters(Maxwell3D::Regs& regs, const std::vector<u32>& parameters) {
-        regs.vertex_id_base = 0;
-        if (parameters[0] < parameters[1]) {
-            regs.const_buffer.offset = DrawIndexOffset + sizeof(u32);
-        }
-    }
 
     /// Number of indices the draws can read from the start of the index buffer
     u32 IndexCount(const std::vector<u32>& parameters, u32 indirect_words, std::size_t draw_count) {
@@ -438,11 +337,8 @@ private:
         return static_cast<u32>(std::max<u64>(clamped, maxwell3d.EstimateIndexBufferSize()));
     }
 
-    void Fallback(const std::vector<u32>& parameters) {
-        SCOPE_EXIT {
-            maxwell3d.engine_state = Maxwell3D::EngineHint::None;
-            maxwell3d.replace_table.clear();
-        };
+    /// Draws with the arguments read on the CPU
+    void DrawEach(const std::vector<u32>& parameters) {
         maxwell3d.RefreshParameters();
         const u32 start_indirect = parameters[0];
         const u32 end_indirect = parameters[1];
@@ -450,7 +346,7 @@ private:
             // Nothing to do.
             return;
         }
-        const Maxwell3D::Regs::PrimitiveTopology topology = static_cast<Maxwell3D::Regs::PrimitiveTopology>(parameters[2]);
+        const Topology topology = static_cast<Topology>(parameters[2]);
         const u32 padding = parameters[3];
         const std::size_t max_draws = parameters[4];
 
@@ -459,21 +355,16 @@ private:
         const std::size_t effective_draws = end_indirect - start_indirect;
         const std::size_t last_draw = start_indirect + std::min(effective_draws, max_draws);
 
+        const Maxwell3D::MacroRegisters& registers = maxwell3d.GetMacroRegisters();
         for (std::size_t index = first_draw; index < last_draw; index++) {
             const std::size_t base = index * indirect_words + 5;
-            const u32 base_vertex = parameters[base + 3];
-            const u32 base_instance = parameters[base + 4];
-            maxwell3d.regs.vertex_id_base = base_vertex;
-            maxwell3d.engine_state = Maxwell3D::EngineHint::OnHLEMacro;
-            maxwell3d.SetHLEReplacementAttributeType(
-                0, 0x640, Maxwell3D::HLEReplacementAttributeType::BaseVertex);
-            maxwell3d.SetHLEReplacementAttributeType(
-                0, 0x644, Maxwell3D::HLEReplacementAttributeType::BaseInstance);
-            maxwell3d.BackCallMethod(0x8e3, DrawIndexOffset, true);
-            maxwell3d.BackCallMethod(0x8e4, static_cast<u32>(index), true);
-            maxwell3d.dirty.flags[VideoCommon::Dirty::IndexBuffer] = true;
-            maxwell3d.draw_manager->DrawIndex(topology, parameters[base + 2], parameters[base],
-                                              base_vertex, base_instance, parameters[base + 1]);
+            const u32 draw_index = static_cast<u32>(index);
+            maxwell3d.BackConstBufferData(registers.const_buffer + DrawIndexOffset,
+                                          {&draw_index, 1});
+            maxwell3d.BackDraw(LowerIndexedDraw(topology, registers.index_buffer,
+                                                parameters[base + 2], parameters[base],
+                                                parameters[base + 3], parameters[base + 4],
+                                                parameters[base + 1]));
         }
     }
 };
@@ -495,48 +386,33 @@ public:
 
     void Execute(const std::vector<u32>& parameters, [[maybe_unused]] u32 method) override {
         const bool force = maxwell3d.Rasterizer().HasDrawTransformFeedback();
-
-        Maxwell3D::Regs::PrimitiveTopology topology = static_cast<Maxwell3D::Regs::PrimitiveTopology>(parameters[0] & 0xFFFFU);
-        if (!force && (!maxwell3d.AnyParametersDirty() || !IsTopologySafe(topology))) {
-            Fallback(parameters);
-            return;
+        const Topology topology = static_cast<Topology>(parameters[0] & 0xFFFFU);
+        if (force || (maxwell3d.AnyParametersDirty() && IsTopologySafe(topology))) {
+            const IndirectArgs indirect{
+                .is_byte_count = true,
+                .is_indexed = false,
+                .include_count = false,
+                .count_start_address = 0,
+                .indirect_start_address = maxwell3d.GetMacroAddress(2),
+                .buffer_size = 4,
+                .max_draw_counts = 1,
+                .stride = parameters[1],
+            };
+            if (maxwell3d.BackDrawIndirect(LowerArrayDraw(topology, 0, 0, 0, 0), indirect)) {
+                return;
+            }
         }
-        Engines::DrawManager::IndirectParams& params = maxwell3d.draw_manager->GetIndirectParams();
-        params.is_byte_count = true;
-        params.is_indexed = false;
-        params.include_count = false;
-        params.count_start_address = 0;
-        params.indirect_start_address = maxwell3d.GetMacroAddress(2);
-        params.buffer_size = 4;
-        params.max_draw_counts = 1;
-        params.stride = parameters[1];
-        maxwell3d.regs.draw.begin = parameters[0];
-        maxwell3d.regs.draw_auto_stride = parameters[1];
-        maxwell3d.regs.draw_auto_byte_count = parameters[2];
-
-        if (!maxwell3d.draw_manager->DrawArrayIndirect(topology)) {
-            Fallback(parameters);
-        }
-    }
-
-private:
-    void Fallback(const std::vector<u32>& parameters) {
         maxwell3d.RefreshParameters();
-
-        maxwell3d.regs.draw.begin = parameters[0];
-        maxwell3d.regs.draw_auto_stride = parameters[1];
-        maxwell3d.regs.draw_auto_byte_count = parameters[2];
-        if (maxwell3d.regs.draw_auto_stride == 0) {
+        const u32 stride = parameters[1];
+        if (stride == 0) {
             return;
         }
-
-        maxwell3d.draw_manager->DrawArray(
-            maxwell3d.regs.draw.topology, 0,
-            maxwell3d.regs.draw_auto_byte_count / maxwell3d.regs.draw_auto_stride, 0, 1);
+        maxwell3d.BackDraw(LowerArrayDraw(static_cast<Topology>(parameters[0] & 0xFFFFU), 0,
+                                          parameters[2] / stride, 0, 1));
     }
 };
 
-/// A macro that never draws: decode runs it, as register writes and commands
+/// A macro that never needs the GPU thread: decode runs it, as register writes and commands
 class HLEWriteMacro : public HLEMacroImpl {
 public:
     using HLEMacroImpl::HLEMacroImpl;
@@ -546,6 +422,19 @@ public:
     }
 
     void Execute(const std::vector<u32>& parameters, u32 method) override = 0;
+};
+
+class HLE_MultiLayerClear final : public HLEWriteMacro {
+public:
+    using HLEWriteMacro::HLEWriteMacro;
+
+    void Execute(const std::vector<u32>& parameters, [[maybe_unused]] u32 method) override {
+        ASSERT(parameters.size() == 1);
+        const Maxwell3D::Regs::ClearSurface clear_params{parameters[0]};
+        ASSERT(clear_params.layer == 0);
+        maxwell3d.FrontWriteRegister(MAXWELL3D_REG_INDEX(clear_surface), clear_params.raw);
+        maxwell3d.draw_manager->Clear(maxwell3d.front_regs.rt[clear_params.RT].depth);
+    }
 };
 
 class HLE_C713C83D8F63CCF3 final : public HLEWriteMacro {

@@ -57,6 +57,12 @@ struct Registers {
     } dest;
 };
 
+/// Starts an inline transfer
+struct Command {
+    Registers regs;
+    u32 is_linear;
+};
+
 class State {
 public:
     explicit State(MemoryManager& memory_manager_, Registers& regs_);

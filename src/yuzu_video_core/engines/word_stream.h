@@ -6,6 +6,7 @@
 #include <cstring>
 #include <memory>
 #include <span>
+#include <type_traits>
 #include <utility>
 
 #include "yuzu_common/common_types.h"
@@ -60,6 +61,17 @@ public:
         size += values.size();
     }
 
+    /// Appends an entry: a header with its kind and number of words, then a command
+    template <typename Command>
+    void PushCommand(u32 kind, const Command& command) {
+        static_assert(std::is_trivially_copyable_v<Command> && sizeof(Command) % sizeof(u32) == 0);
+        constexpr std::size_t count = sizeof(Command) / sizeof(u32);
+        u32* const out = Reserve(count + 1);
+        out[0] = kind | static_cast<u32>(count << 8);
+        std::memcpy(out + 1, &command, sizeof(Command));
+        Commit(out + 1 + count);
+    }
+
     /// Makes room for this many words in all
     void Grow(std::size_t wanted) {
         if (wanted <= capacity) {
@@ -79,5 +91,13 @@ private:
     std::size_t size{};
     std::size_t capacity{};
 };
+
+/// Reads the command of a PushCommand entry, from the word after its header
+template <typename Command>
+Command ReadCommand(const u32* words) {
+    Command command;
+    std::memcpy(&command, words, sizeof(Command));
+    return command;
+}
 
 } // namespace Tegra::Engines

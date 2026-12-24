@@ -311,7 +311,7 @@ u32 IndexOffset(const IndexBufferBinding& binding, const DrawParams& params) {
 } // Anonymous namespace
 
 void RasterizerMetal::TakeBlockChanges() {
-    IR::MaxwellFrontend& frontend = maxwell3d->draw_manager->IrFrontend();
+    IR::MaxwellFrontend& frontend = maxwell3d->IrFrontend();
     if (frontend.HasChanges()) {
         VideoCommon::Dirty::AddChanges(*maxwell3d, frontend.TakeChanges(), GROUP_FLAGS, 0);
     }
@@ -331,8 +331,7 @@ bool RasterizerMetal::DrawIndirect() {
         return true;
     }
     TakeBlockChanges();
-    const Tegra::Engines::DrawManager::IndirectParams& params =
-        maxwell3d->draw_manager->GetIndirectParams();
+    const IR::IndirectArgs& params = ir_draw->command.indirect;
     if (ir_draw->transform_feedback->enable != 0 && Metal::Options::TransformFeedback()) {
         // Transform feedback capture runs as compute and needs concrete vertex counts on the CPU.
         return false;
@@ -941,9 +940,8 @@ bool RasterizerMetal::ResolveIndirectDraw(DrawContext& draw) {
                     indirect_draw.offset = patched.offset;
                     indirect_draw.stride = patched.stride;
                 } else if (gpu_memory != nullptr) {
-                    const Tegra::Engines::DrawManager::IndirectParams& params =
-                        maxwell3d->draw_manager->GetIndirectParams();
-                    const u32 count = gpu_memory->Read<u32>(params.count_start_address);
+                    const u32 count =
+                        gpu_memory->Read<u32>(ir_draw->command.indirect.count_start_address);
                     indirect_draw.count = (std::min)(count, indirect_draw.count);
                 }
             }

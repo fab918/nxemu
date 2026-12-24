@@ -822,31 +822,25 @@ bool QueryCacheBase<Traits>::AccelerateHostConditionalRendering() {
         };
     };
 
-    Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
-    if (regs.render_enable_override != Maxwell::Regs::RenderEnable::Override::UseRenderEnable) {
+    const VideoCommon::IR::Predicate& predicate = maxwell3d->CurrentPredicate();
+    const GPUVAddr address = predicate.address;
+    using Mode = VideoCommon::IR::Predicate::Mode;
+    switch (predicate.mode) {
+    case Mode::Disabled:
+    case Mode::Never:
         impl->runtime.EndHostConditionalRendering();
         return false;
-    }
-    const ComparisonMode mode = static_cast<ComparisonMode>(regs.render_enable.mode);
-    const GPUVAddr address = regs.render_enable.Address();
-    switch (mode) {
-    case ComparisonMode::True:
-        impl->runtime.EndHostConditionalRendering();
-        return false;
-    case ComparisonMode::False:
-        impl->runtime.EndHostConditionalRendering();
-        return false;
-    case ComparisonMode::Conditional: {
+    case Mode::Conditional: {
         VideoCommon::LookupData object_1{gen_lookup(address)};
         return impl->runtime.HostConditionalRenderingCompareValue(object_1, qc_dirty);
     }
-    case ComparisonMode::IfEqual: {
+    case Mode::IfEqual: {
         VideoCommon::LookupData object_1{gen_lookup(address)};
         VideoCommon::LookupData object_2{gen_lookup(address + 16)};
         return impl->runtime.HostConditionalRenderingCompareValues(object_1, object_2, qc_dirty,
                                                                    true);
     }
-    case ComparisonMode::IfNotEqual: {
+    case Mode::IfNotEqual: {
         VideoCommon::LookupData object_1{gen_lookup(address)};
         VideoCommon::LookupData object_2{gen_lookup(address + 16)};
         return impl->runtime.HostConditionalRenderingCompareValues(object_1, object_2, qc_dirty,

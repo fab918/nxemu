@@ -5,20 +5,21 @@
 // state from the blocks instead of the Maxwell registers, as clears and texture draws do for the
 // state they share with draws.
 //
-// The state blocks are built on the decode thread, from the decode side registers. A register
-// write marks the kinds of block that read it; before a method that may draw, the decode side
-// rebuilds the marked kinds and queues the changed blocks in the Maxwell3D method stream. The
-// GPU thread copies them when it runs the stream, so a draw only reads ready blocks.
+// The state blocks are built on the decode thread, from the registers. A register write marks
+// the kinds of block that read it; before a draw or a clear, the decode side rebuilds the marked
+// kinds and queues the changed blocks in the Maxwell3D command stream. The GPU thread copies them
+// when it runs the stream, so a draw only reads ready blocks and commands: the GPU thread has no
+// registers, but in verify mode.
 //
 // NXEMU_GPU_IR=verify compares all this with the registers on every draw, see draw_blocks.h.
 
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <tuple>
 #include <utility>
 
-#include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/ir/block_delta.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/ir/ir_types.h"
@@ -35,22 +36,7 @@ namespace VideoCommon::IR {
 /// Called once per presented frame on the GPU thread: reports and clears the frame's stream
 void OnFrame();
 
-/// Bit of RegisterUses() set on the methods that may draw
-constexpr KindMask DrawMethodBit = 0x8000;
-
-/// Bit of RegisterUses() set on methods that may flush a queued deferred instanced draw
-/// (ProcessQueryCondition -> DrawDeferred)
-constexpr KindMask DeferredFlushBit = 0x4000;
-
-/// Bit of RegisterUses() set on the methods that use the state without a draw call of the guest
-/// geometry: clears (they can also flush a deferred draw) and texture draws
-constexpr KindMask StateUseBit = 0x2000;
-static_assert((AllKinds & (DrawMethodBit | DeferredFlushBit | StateUseBit | IrOnlyBit)) == 0);
-
-/// Per Maxwell3D register: the KindMask of the blocks that read it, plus DrawMethodBit /
-/// DeferredFlushBit / StateUseBit
-const RegisterUse* RegisterUses();
-/// The same for the decode thread
+/// The RegisterUse of each Maxwell3D register
 RegisterUseTable DecodeRegisterUses();
 
 /// Kind of the Maxwell3D method stream entry that carries blocks
@@ -91,6 +77,7 @@ private:
 /// GPU thread side
 class MaxwellFrontend {
 public:
+    /// The registers are only read in verify mode
     explicit MaxwellFrontend(const MaxwellRegs& regs);
 
     /// A StreamKindBlocks entry from the decode side
@@ -99,18 +86,19 @@ public:
     /// Forgets the blocks, decode sends all of them again (e.g. capture restore)
     void Reset();
 
-    /// A draw is about to run with the current registers
-    void OnDraw(const Tegra::Engines::DrawManager::State& draw, bool host_draw_parameters,
-                bool indexed, std::uint32_t instance_count);
+    /// A draw is about to run with the current blocks
+    void OnDraw(const DrawArgs& args, std::span<const std::uint8_t> inline_indices = {});
 
     /// The same for a draw the GPU reads the arguments of from a buffer
-    void OnIndirectDraw(const Tegra::Engines::DrawManager::State& draw, bool host_draw_parameters,
-                        bool indexed);
+    void OnIndirectDraw(const DrawArgs& args, const IndirectArgs& indirect);
+
+    /// The draw returned: its inline indices go away
+    void OnDrawEnd() {
+        draw_blocks.command.inline_indices = {};
+    }
 
     /// The backend is about to use the current state without a draw: verify mode checks it
     void Update();
-    /// Lowers the clear command for a Clear call
-    [[nodiscard]] ClearCommand OnClear(std::uint32_t layers);
 
     bool HasChanges() const {
         return changes.groups != 0;
@@ -138,12 +126,6 @@ private:
     /// Verify mode: the blocks are the ones of the registers, and the changes tell everything that
     /// differs from the last verified ones
     void Verify();
-
-    void BeginDraw();
-    /// The arguments every draw has, then the ones of an indexed draw
-    DrawArgs& SetArgs(const Tegra::Engines::DrawManager::State& draw, bool host_draw_parameters,
-                      bool indexed, std::uint32_t instance_count);
-    void SetIndexArgs(const Tegra::Engines::DrawManager::State& draw);
 
     const MaxwellRegs& regs;
     ProgramTable program_table;

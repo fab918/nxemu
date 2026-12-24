@@ -15,7 +15,7 @@
 
 #include "common/bit_util.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_video_core/engines/draw_manager.h"
+#include "yuzu_video_core/ir/maxwell_frontend.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/query_cache/query_cache.h"
 #include "yuzu_video_core/query_cache/query_bank_operations.h"
@@ -1037,7 +1037,7 @@ private:
         last_queries_stride.fill(1);
         runtime.ViewFeedback([this](const VideoCommon::IR::FeedbackState& tf) {
             buffers_count = 0;
-            out_topology = static_cast<Maxwell3D::Regs::PrimitiveTopology>(tf.topology);
+            out_topology = runtime.DrawTopology();
             for (const VideoCommon::IR::FeedbackState::Buffer& buffer : tf.buffers) {
                 if (!buffer.enable) {
                     continue;
@@ -1415,7 +1415,12 @@ void QueryCacheRuntime::Bind3DEngine(Maxwell3D* maxwell3d) {
 }
 
 bool QueryCacheRuntime::IsTransformFeedbackEnabled() const noexcept {
-    return impl->maxwell3d && impl->maxwell3d->IsTransformFeedbackEnabled();
+    return impl->maxwell3d && impl->maxwell3d->CurrentFeedback().enabled != 0;
+}
+
+Maxwell3D::Regs::PrimitiveTopology QueryCacheRuntime::DrawTopology() const {
+    return static_cast<Maxwell3D::Regs::PrimitiveTopology>(
+        impl->maxwell3d->IrFrontend().Blocks().command.args.topology);
 }
 
 template <typename Func>

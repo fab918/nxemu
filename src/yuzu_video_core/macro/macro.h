@@ -120,8 +120,7 @@ public:
      */
     virtual void Execute(const std::vector<u32>& parameters, u32 method) = 0;
 
-    /// HLE macros only. Applies to the decode side registers the register writes that Execute
-    /// leaves on the execute side registers. They don't depend on the path Execute takes.
+    /// HLE macros only. Leaves the registers as the macro of the guest does: Execute only draws.
     virtual void FrontEffects([[maybe_unused]] const std::vector<u32>& parameters) {}
 
     /// HLE macros only. True when FrontEffects needs the parameters refreshed from memory
@@ -130,23 +129,11 @@ public:
         return true;
     }
 
-    /// HLE macros only. True when the macro never draws: Execute runs on the decode side with
-    /// final parameters, and queues what it does as register writes and commands. The other
-    /// functions below are for the macros that draw, which run on the execute side.
+    /// HLE macros only. True when Execute runs on the decode side with final parameters, and
+    /// queues what it does as register writes and commands. The other functions here are for the
+    /// macros that draw with arguments the GPU may have written: they run on the execute side.
     virtual bool OnlyWrites() const {
         return false;
-    }
-
-    /// HLE macros only. False when Execute writes only registers whose effects the GPU IR
-    /// declares, or raises Maxwell3D's undeclared effects itself.
-    virtual bool ChangesDrawState() const {
-        return true;
-    }
-
-    /// HLE macros only. True when Execute must run without the rasterizer's draw locks held, like
-    /// a clear method does. Macros that change draw state release them too.
-    virtual bool ReleasesDrawLocks() const {
-        return ChangesDrawState();
     }
 
     /// Passes every write Execute makes to Maxwell3D::FrontMemoryWrite, false when it can't name them

@@ -2678,8 +2678,8 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
         }
     };
 
-    const Tegra::Engines::PrimitiveTopology topology =
-        static_cast<Tegra::Engines::PrimitiveTopology>(ir_draw->command.args.topology);
+    const Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology =
+        static_cast<Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology>(ir_draw->command.args.topology);
     if (CanReuseLastLookup(topology, hle_replacements)) {
         observe_recipe(current_graphics_pipeline);
         return BuiltPipeline(current_graphics_pipeline, can_skip_fn, can_skip_ctx);

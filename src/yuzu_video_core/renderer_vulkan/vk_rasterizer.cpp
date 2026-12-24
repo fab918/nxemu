@@ -350,7 +350,7 @@ void RasterizerVulkan::DrawVtgAsCompute(const GraphicsPipeline* pipeline) {
 }
 
 void RasterizerVulkan::TakeBlockChanges() {
-    VideoCommon::IR::MaxwellFrontend& frontend = maxwell3d->draw_manager->IrFrontend();
+    VideoCommon::IR::MaxwellFrontend& frontend = maxwell3d->IrFrontend();
     if (frontend.HasChanges()) {
         StateTracker::AddChanges(*maxwell3d, frontend.TakeChanges(),
                                  pipeline_cache.DynamicGroups());
@@ -419,7 +419,7 @@ bool RasterizerVulkan::DrawIndirect() {
     if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) [[unlikely]] {
         VerifyDraw(*maxwell3d, *ir_draw);
     }
-    const Tegra::Engines::DrawManager::IndirectParams& params = maxwell3d->draw_manager->GetIndirectParams();
+    const VideoCommon::IR::IndirectArgs& params = ir_draw->command.indirect;
     if (params.is_byte_count && !device.IsExtTransformFeedbackSupported()) {
         // The macro draws the vertices counted by the byte count it reads on the CPU
         return false;
@@ -1687,8 +1687,7 @@ void RasterizerVulkan::TickFrame() {
 bool RasterizerVulkan::AccelerateConditionalRendering() {
     if (coherence_manager.DependenciesEnabled() && maxwell3d && gpu_memory) [[unlikely]] {
         const VideoCommon::IR::Predicate predicate = maxwell3d->CurrentPredicate();
-        if (predicate.mode != VideoCommon::IR::Predicate::Mode::Disabled &&
-            predicate.address != 0) {
+        if (predicate.ReadsMemory() && predicate.address != 0) {
             VideoCommon::Coherence::PhysicalDependencyTracker& deps =
                 coherence_manager.Dependencies();
             const u64 bytes =
@@ -2031,7 +2030,6 @@ void RasterizerVulkan::InitializeChannel(Tegra::Control::ChannelState& channel) 
     }
     pipeline_cache.CreateChannel(channel);
     query_cache.CreateChannel(channel);
-    state_tracker.SetupTables(channel);
 }
 
 void RasterizerVulkan::BindChannel(Tegra::Control::ChannelState& channel) {
@@ -2044,7 +2042,7 @@ void RasterizerVulkan::BindChannel(Tegra::Control::ChannelState& channel) {
     }
     pipeline_cache.BindToChannel(channel_id);
     query_cache.BindToChannel(channel_id);
-    SetDrawBlocks(&channel.maxwell_3d->draw_manager->IrFrontend().Blocks());
+    SetDrawBlocks(&channel.maxwell_3d->IrFrontend().Blocks());
     state_tracker.ChangeChannel(channel);
     state_tracker.InvalidateState();
 }

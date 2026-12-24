@@ -54,10 +54,6 @@ void SetGroupFlags(GroupFlags& table, IR::StateGroup group, std::initializer_lis
 /// The common flags of every group. A backend adds its own.
 GroupFlags CommonGroupFlags();
 
-/// The registers the blocks are made from change nothing themselves. The register tables of the
-/// backend must be set before.
-void TakeChangesFromBlocks(Tegra::Engines::Maxwell3D::DirtyState& dirty);
-
 /// Groups that no pipeline key reads, on any device
 constexpr IR::GroupMask NotInPipelineKey =
     IR::GroupRange(IR::StateGroup::Color0, IR::StateGroup::OutputSlots) |

@@ -15,7 +15,7 @@
 #include <utility>
 
 #include "yuzu_common/logging/log.h"
-#include "yuzu_video_core/engines/draw_manager.h"
+#include "yuzu_video_core/engines/word_stream.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 
 namespace VideoCommon::IR {
@@ -109,25 +109,6 @@ struct Stats {
 alignas(64) constinit DecodeStats DECODE_STATS;
 alignas(64) constinit Stats STATS;
 
-Topology ToTopology(Maxwell::PrimitiveTopology topology) {
-    // The IR enum follows the hardware order, checked here so a reorder breaks the build
-    static_assert(static_cast<int>(Topology::Patches) ==
-                  static_cast<int>(Maxwell::PrimitiveTopology::Patches));
-    return static_cast<Topology>(static_cast<std::uint32_t>(topology));
-}
-
-IndexFormat ToIndexFormat(Maxwell::IndexFormat format) {
-    switch (format) {
-    case Maxwell::IndexFormat::UnsignedByte:
-        return IndexFormat::U8;
-    case Maxwell::IndexFormat::UnsignedShort:
-        return IndexFormat::U16;
-    case Maxwell::IndexFormat::UnsignedInt:
-    default:
-        return IndexFormat::U32;
-    }
-}
-
 std::string Report(Stats& s) {
     const DecodeStats& d = DECODE_STATS;
     const double draws = static_cast<double>(std::max<std::uint64_t>(s.draws.Get(), 1));
@@ -168,64 +149,6 @@ void WriteReportFile(const std::string& text) {
     }
 }
 
-std::array<RegisterUse, Maxwell::NUM_REGS> MakeRegisterUses() {
-    std::array<RegisterUse, Maxwell::NUM_REGS> table = LoweredRegisterUses();
-    // Methods DrawManager draws on, directly or through a deferred instanced draw
-    for (const std::size_t method :
-         {MAXWELL3D_REG_INDEX(draw.begin), MAXWELL3D_REG_INDEX(draw.end),
-          MAXWELL3D_REG_INDEX(index_buffer32_first), MAXWELL3D_REG_INDEX(index_buffer16_first),
-          MAXWELL3D_REG_INDEX(index_buffer8_first), MAXWELL3D_REG_INDEX(index_buffer32_subsequent),
-          MAXWELL3D_REG_INDEX(index_buffer16_subsequent),
-          MAXWELL3D_REG_INDEX(index_buffer8_subsequent),
-          MAXWELL3D_REG_INDEX(vertex_array_instance_first),
-          MAXWELL3D_REG_INDEX(vertex_array_instance_subsequent)}) {
-        table[method] |= DrawMethodBit;
-    }
-    // Methods that may flush a queued deferred instanced draw (ProcessQueryCondition)
-    for (const std::size_t method :
-         {MAXWELL3D_REG_INDEX(render_enable.address_high),
-          MAXWELL3D_REG_INDEX(render_enable.address_low),
-          MAXWELL3D_REG_INDEX(render_enable_override), MAXWELL3D_REG_INDEX(render_enable.mode)}) {
-        table[method] |= DeferredFlushBit;
-    }
-    for (const std::size_t method :
-         {MAXWELL3D_REG_INDEX(clear_surface), MAXWELL3D_REG_INDEX(draw_texture.src_y0)}) {
-        table[method] |= StateUseBit;
-    }
-    // Plain IR registers whose consumers only read the lowered blocks: decode can omit their
-    // StreamRegs transport when no GPU-thread observer or side effect needs Maxwell3D::regs.
-    // TransformFeedback is excluded because queries read its registers.
-    constexpr RegisterUse NoElideMask =
-        KindBit(BlockKind::TransformFeedback) | DrawMethodBit | DeferredFlushBit | StateUseBit;
-    for (std::size_t method = 0; method < Maxwell::NUM_REGS; ++method) {
-        if ((table[method] & AllKinds) != 0 && (table[method] & NoElideMask) == 0) {
-            table[method] |= IrOnlyBit;
-        }
-    }
-    // Registers still read directly from Maxwell3D::regs on the GPU thread (LowerClear,
-    // DrawTexture, HLE_MultiLayerClear).
-    const auto clear_elide = [&table](std::size_t first, std::size_t bytes) {
-        for (std::size_t i = first; i < first + (bytes + 3) / 4; ++i) {
-            table[i] &= ~RegisterUse{IrOnlyBit};
-        }
-    };
-#define IR_KEEP_REG(field)                                                                         \
-    clear_elide(MAXWELL3D_REG_INDEX(field), sizeof(static_cast<const Maxwell*>(nullptr)->field))
-    IR_KEEP_REG(window_origin);
-    IR_KEEP_REG(surface_clip);
-    IR_KEEP_REG(rt_control);
-#undef IR_KEEP_REG
-    for (std::size_t i = 0; i < Maxwell::NumRenderTargets; ++i) {
-        const std::size_t depth =
-            MAXWELL3D_REG_INDEX(rt) +
-            (i * sizeof(Maxwell::RenderTargetConfig) +
-             offsetof(Maxwell::RenderTargetConfig, depth)) /
-                4;
-        table[depth] &= ~RegisterUse{IrOnlyBit};
-    }
-    return table;
-}
-
 } // namespace
 
 namespace Options {
@@ -248,11 +171,6 @@ void ReportBackendMismatch(BlockKind kind) {
     counter.Add();
 }
 
-const RegisterUse* RegisterUses() {
-    static const std::array<RegisterUse, Maxwell::NUM_REGS> table = MakeRegisterUses();
-    return table.data();
-}
-
 RegisterUseTable DecodeRegisterUses() {
     struct Storage {
         std::array<std::uint8_t, Maxwell::NUM_REGS> indices;
@@ -260,7 +178,7 @@ RegisterUseTable DecodeRegisterUses() {
     };
     static const Storage storage = [] {
         Storage table{};
-        const RegisterUse* const uses = RegisterUses();
+        const std::array<RegisterUse, Maxwell::NUM_REGS> uses = LoweredRegisterUses();
         std::size_t count = 1;
         for (std::size_t method = 0; method < Maxwell::NUM_REGS; ++method) {
             std::size_t index = 0;
@@ -507,11 +425,6 @@ void MaxwellFrontend::Apply(const std::uint32_t* words, std::uint32_t count) {
     }
 }
 
-ClearCommand MaxwellFrontend::OnClear(std::uint32_t layers) {
-    Update();
-    return LowerClear(regs, layers);
-}
-
 void MaxwellFrontend::Update() {
     if (GetMode() == Mode::Verify) [[unlikely]] {
         Verify();
@@ -545,76 +458,32 @@ void MaxwellFrontend::Verify() {
     });
 }
 
-void MaxwellFrontend::OnDraw(const Tegra::Engines::DrawManager::State& draw,
-                             bool host_draw_parameters, bool indexed,
-                             std::uint32_t instance_count) {
-    BeginDraw();
-    DrawArgs& args = SetArgs(draw, host_draw_parameters, indexed, instance_count);
-    if (!indexed) {
-        args.first = draw.vertex_buffer.first;
-        args.count = draw.vertex_buffer.count;
-    }
-}
-
-void MaxwellFrontend::OnIndirectDraw(const Tegra::Engines::DrawManager::State& draw,
-                                     bool host_draw_parameters, bool indexed) {
-    BeginDraw();
-    SetArgs(draw, host_draw_parameters, indexed, 0);
-}
-
-void MaxwellFrontend::BeginDraw() {
+void MaxwellFrontend::OnDraw(const DrawArgs& args, std::span<const std::uint8_t> inline_indices) {
     Update();
     if (CollectStats()) [[unlikely]] {
         Stats& s = STATS;
         ++s.frame_commands;
         s.draws.Add();
     }
-}
-
-DrawArgs& MaxwellFrontend::SetArgs(const Tegra::Engines::DrawManager::State& draw,
-                                   bool host_draw_parameters, bool indexed,
-                                   std::uint32_t instance_count) {
-    DrawArgs& args = draw_blocks.command.args;
-    args.topology = ToTopology(draw.topology);
-    args.indexed = indexed ? 1 : 0;
-    args.base_instance = draw.base_instance;
-    args.instance_count = instance_count;
-    args.host_draw_parameters = host_draw_parameters ? 1 : 0;
-    if (indexed) {
-        SetIndexArgs(draw);
-        return args;
+    DrawArgs& last = draw_blocks.command.args;
+    if (args.indexed != 0) {
+        const bool same = index_range_known && last.index_address == args.index_address &&
+                          last.index_limit == args.index_limit &&
+                          last.index_format == args.index_format && last.first == args.first &&
+                          last.count == args.count;
+        changes.AddIf(!same, StateGroup::IndexBuffer);
+        // Inline indices are other data on each draw
+        index_range_known = inline_indices.empty();
+    } else {
+        index_range_known = false;
     }
-    index_range_known = false;
-    draw_blocks.command.inline_indices = {};
-    args.index_address = 0;
-    args.index_limit = 0;
-    args.index_format = IndexFormat::U8;
-    args.first = 0;
-    args.count = 0;
-    args.base_vertex = 0;
-    return args;
+    last = args;
+    draw_blocks.command.inline_indices = inline_indices;
 }
 
-void MaxwellFrontend::SetIndexArgs(const Tegra::Engines::DrawManager::State& draw) {
-    DrawArgs& args = draw_blocks.command.args;
-    const bool is_inline = !draw.inline_index_draw_indexes.empty();
-    const GpuAddress address = is_inline ? 0 : draw.index_buffer.StartAddress();
-    const GpuAddress limit = is_inline ? 0 : draw.index_buffer.EndAddress();
-    const IndexFormat format = ToIndexFormat(draw.index_buffer.format);
-    const bool same = index_range_known && args.index_address == address &&
-                      args.index_limit == limit && args.index_format == format &&
-                      args.first == draw.index_buffer.first &&
-                      args.count == draw.index_buffer.count;
-    changes.AddIf(!same, StateGroup::IndexBuffer);
-    // Inline indices are other data on each draw
-    index_range_known = !is_inline;
-    draw_blocks.command.inline_indices = draw.inline_index_draw_indexes;
-    args.index_address = address;
-    args.index_limit = limit;
-    args.index_format = format;
-    args.first = draw.index_buffer.first;
-    args.count = draw.index_buffer.count;
-    args.base_vertex = static_cast<std::int32_t>(draw.base_index);
+void MaxwellFrontend::OnIndirectDraw(const DrawArgs& args, const IndirectArgs& indirect) {
+    OnDraw(args);
+    draw_blocks.command.indirect = indirect;
 }
 
 } // namespace VideoCommon::IR

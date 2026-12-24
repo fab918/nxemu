@@ -248,7 +248,7 @@ private:
     bool m_zpass_enabled{};
 
     /// Active GPU-evaluated conditional rendering predicate (avoids synchronous
-    /// m_scheduler.Wait() on ProcessQueryCondition while occlusion results are
+    /// m_scheduler.Wait() on ProcessRenderCondition while occlusion results are
     /// still in flight on the GPU).
     struct GpuPredicate {
         bool active{false};
@@ -663,6 +663,7 @@ private:
     std::array<u32, 2> m_capture_draw_base{};
     std::array<u64, 4> m_xfb_bytes{};
     bool m_xfb_session_active{};
+    u32 m_xfb_session{}; ///< FeedbackState::session of the last draw
     std::array<u64, 4> m_xfb_session_addr{};
     Owned<MTL::Buffer> m_xfb_counter_buffer;
     std::array<bool, 4> m_xfb_vtg_pending{};

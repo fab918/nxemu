@@ -1553,8 +1553,9 @@ void RasterizerMetal::BeginOrSyncXfbSession() {
         return;
     }
     const IR::TransformFeedbackBlock& xfb = *ir_draw->transform_feedback;
-    const bool toggled = maxwell3d->dirty.flags[Dirty::XfbSession];
-    maxwell3d->dirty.flags[Dirty::XfbSession] = false;
+    // Transform feedback that stops and starts again between two draws begins a new session
+    const u32 session = maxwell3d->CurrentFeedback().session;
+    const bool toggled = std::exchange(m_xfb_session, session) != session;
     if (!m_xfb_session_active || toggled) {
         m_xfb_session_active = true;
         m_xfb_bytes.fill(0);
@@ -1831,7 +1832,7 @@ void RasterizerMetal::Query(const VideoCommon::IR::QueryCommand& command) {
     // An answer must always be written or the guest deadlocks on the semaphore.
     // With no query cache it cannot be truthful, so it errs large: zero makes a
     // title conclude an object is hidden and stop submitting it.
-    if (maxwell3d != nullptr && !maxwell3d->IsTransformFeedbackEnabled()) {
+    if (maxwell3d != nullptr && maxwell3d->CurrentFeedback().enabled == 0) {
         m_xfb_session_active = false;
     }
     u64 answer;
@@ -2839,7 +2840,7 @@ bool RasterizerMetal::AccelerateConditionalRendering() {
         return false;
     }
     const VideoCommon::IR::Predicate predicate = maxwell3d->CurrentPredicate();
-    if (predicate.mode == VideoCommon::IR::Predicate::Mode::Disabled) {
+    if (!predicate.ReadsMemory()) {
         return false;
     }
     const GPUVAddr addr = predicate.address;
@@ -2927,7 +2928,7 @@ bool RasterizerMetal::AccelerateConditionalRendering() {
                 }
             }
         }
-        // Results are already in guest RAM: let Maxwell3D::ProcessQueryCondition
+        // Results are already in guest RAM: let Maxwell3D::ProcessRenderCondition
         // evaluate them directly on CPU with zero GPU work and zero stall.
         return false;
     }
@@ -3064,12 +3065,6 @@ MTL::Texture* RasterizerMetal::GetFramebufferTexture(const Tegra::FramebufferCon
 }
 
 void RasterizerMetal::InitializeChannel(Tegra::Control::ChannelState& channel) {
-    // Transform feedback that stops and starts again between two draws begins a new session:
-    // only the register shows it. The blocks tell every other change.
-    Maxwell3D::DirtyState& dirty = channel.maxwell_3d->dirty;
-    dirty.tables[0][MAXWELL3D_REG_INDEX(transform_feedback_enabled)] = Dirty::XfbSession;
-    VideoCommon::Dirty::TakeChangesFromBlocks(dirty);
-
     CreateChannel(channel);
     {
         Common::ScopedLockBoth lock{m_texture_cache.mutex, m_buffer_cache.mutex};
@@ -3088,7 +3083,7 @@ void RasterizerMetal::BindChannel(Tegra::Control::ChannelState& channel) {
         m_buffer_cache.BindToChannel(channel.bind_id);
     }
     m_pipeline_cache.BindToChannel(channel.bind_id);
-    SetDrawBlocks(&channel.maxwell_3d->draw_manager->IrFrontend().Blocks());
+    SetDrawBlocks(&channel.maxwell_3d->IrFrontend().Blocks());
 
     // The shared buffer cache only rebinds streams whose dirty flag is set, and
     // this backend's vertex_bindings array is global rather than per channel, so

@@ -345,7 +345,7 @@ kernel void conditional_draw_args(device const ulong* vis [[buffer(0)]],
                         : ((p.a_cpu_value & 0xFFFFFFFF00000000ul) | (sum_a & 0xFFFFFFFFul));
         }
         if (p.mode == 2u) {
-            // RenderEnable::Mode::Conditional (matches Maxwell3D::ProcessQueryCondition)
+            // RenderEnable::Mode::Conditional (matches Maxwell3D::ProcessRenderCondition)
             execute = (val_a & 0xFFFFFFFFul) != 0ul && (val_a >> 32u) != 0ul;
         } else {
             ulong val_b = p.b_cpu_value;

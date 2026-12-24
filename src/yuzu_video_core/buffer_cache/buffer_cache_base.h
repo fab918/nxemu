@@ -35,7 +35,6 @@
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/coherence/manager.h"
-#include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
@@ -729,7 +728,7 @@ public:
     [[nodiscard]] bool IsRegionCpuModified(DAddr addr, size_t size);
 
     void SetDrawIndirect(
-        const Tegra::Engines::DrawManager::IndirectParams* current_draw_indirect_) {
+        const VideoCommon::IR::IndirectArgs* current_draw_indirect_) {
         current_draw_indirect = current_draw_indirect_;
     }
 
@@ -1063,7 +1062,7 @@ private:
     Coherence::Manager& coherence_manager;
     Coherence::ManagerMode coherence_mode = Coherence::ManagerMode::Off;
 
-    const Tegra::Engines::DrawManager::IndirectParams* current_draw_indirect{};
+    const VideoCommon::IR::IndirectArgs* current_draw_indirect{};
 
     u32 last_index_count = 0;
 

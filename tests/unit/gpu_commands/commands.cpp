@@ -1,6 +1,7 @@
 #include "common/div_ceil.h"
 #include "common/scope_exit.h"
 #include "yuzu_common/common_types.h"
+#include "video_settings.h"
 #include "yuzu_video_core/buffer_cache/uniform_stream_reuse.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/dma_pusher.h"
@@ -27,6 +28,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+VideoSettings videoSettings{};
 using Maxwell3D = Tegra::Engines::Maxwell3D;
 namespace Engines = Tegra::Engines;
 constexpr u32 MacroRegistersStart = 0xe00, non_puller_methods = 0x40;
@@ -46,44 +48,51 @@ struct Memory {
   }
 };
 struct IrFrontend {
+  std::vector<VideoCommon::IR::DrawArgs> draws;
+  std::vector<u8> indices;
   void Apply(const u32 *, size_t) {}
+  void Update() {}
+  void OnDraw(const VideoCommon::IR::DrawArgs &args, std::span<const u8> inline_indices) {
+    draws.push_back(args);
+    indices.assign(inline_indices.begin(), inline_indices.end());
+  }
+  void OnDrawEnd() {}
 };
 struct Draw {
-  IrFrontend ir_frontend;
-  IrFrontend &IrFrontend() { return ir_frontend; }
   std::function<void()> on_flush = [] {};
   void DrawDeferred() { on_flush(); }
   std::function<void(u32, u32)> on_method = [](u32, u32) {};
   void ProcessMethodCall(u32 m, u32 a) { on_method(m, a); }
 };
 struct Raster {
-  std::function<bool()> accelerate = [] { return false; };
-  unsigned calls{};
-  bool AccelerateConditionalRendering() {
-    ++calls;
-    return accelerate();
-  }
-  void Synchronize(VideoCommon::IR::SyncCommand) {}
-  void InvalidateGPUCache() {}
+  std::vector<VideoCommon::IR::SyncCommand> syncs;
+  std::vector<VideoCommon::IR::ClearCommand> clears;
+  std::vector<VideoCommon::QueryType> resets;
+  unsigned texture_draws{}, lock_releases{};
+  void Synchronize(VideoCommon::IR::SyncCommand command) { syncs.push_back(command); }
+  void Draw(bool, u32) {}
+  void Clear(const VideoCommon::IR::ClearCommand &command) { clears.push_back(command); }
+  void DrawTexture(const VideoCommon::IR::DrawTextureCommand &) { ++texture_draws; }
+  void ResetCounter(VideoCommon::QueryType type) { resets.push_back(type); }
   void ApplyUniformPrefetch(size_t, u32, const VideoCommon::UniformPrefetch &) {}
   void ResetUniformPrefetch(u64) {}
-  void ReleaseDrawLocks() {}
+  void ReleaseDrawLocks() { ++lock_releases; }
 };
 struct Macro {
   void ClearCode(u32) {}
   void AddCode(u32, u32) {}
 };
-struct Upload {
+struct UploadState {
   unsigned execs{};
   std::vector<u32> words;
   void ProcessExec(bool) { ++execs; }
-  void ProcessData(u32 word) { words.push_back(word); }
   void ProcessData(const u32 *data, size_t count) { words.insert(words.end(), data, data + count); }
 };
+namespace Upload = Engines::Upload;
+using Engines::ReadCommand;
+constexpr u32 InstanceMaskRegister = 0xD1B;
 #include "stream.inc"
 struct Fixture : Engines::EngineInterface {
-  using DirtyState = Maxwell3D::DirtyState;
-  DirtyState dirty;
   VideoCommon::Bindings::Signal undeclared_effects;
   VideoCommon::Bindings::UniformSignals uniform_signals;
   std::vector<std::array<u32, 4>> effects;
@@ -96,11 +105,16 @@ struct Fixture : Engines::EngineInterface {
   Raster raster;
   Raster *rasterizer = &raster;
   struct DecodeSyncpoints {
-    void IncrementHostAtDecode(u32) {}
+    std::vector<u32> increments;
+    void IncrementHostAtDecode(u32 id) { increments.push_back(id); }
   } *decode_syncpoints{};
+  IrFrontend ir;
+  IrFrontend *ir_frontend = &ir;
   Macro macro;
   Macro *macro_engine = &macro;
-  Upload upload_state;
+  Upload::Registers upload_regs{};
+  UploadState upload_state;
+  std::array<u32, 0x80> macro_positions{};
   bool execute_on = true;
   u32 executing_macro{};
   // Decode side state; without a decode thread the stream runs on DrainStream
@@ -108,10 +122,12 @@ struct Fixture : Engines::EngineInterface {
   static constexpr size_t PublishWords = 4096;
   Regs front_regs{};
   Engines::WordStream stream;
-  size_t stream_run_pos{};
-  u32 stream_run_next{};
-  bool stream_run_open{};
-  bool stream_instance_queued{true};
+  static constexpr size_t NoCBData = ~size_t{};
+  size_t cb_data_header{};
+  size_t cb_data_end{NoCBData};
+  GPUVAddr cb_data_next{};
+  // The tests compare the registers of both sides
+  bool verify_registers{true};
   bool stream_writes_memory{};
   std::vector<std::pair<GPUVAddr, GPUVAddr>> stream_write_ranges;
   bool stream_writes_anywhere{};
@@ -149,20 +165,36 @@ struct Fixture : Engines::EngineInterface {
   std::array<VideoCommon::IR::RegisterUse, 4> ir_use_values{};
   VideoCommon::IR::RegisterUseTable ir_uses{ir_use_indices.data(), ir_use_values.data()};
   VideoCommon::IR::RegisterUse ir_dirty{};
-  bool ir_draw_queued{};
+  VideoCommon::IR::FeedbackState front_feedback{}, feedback{};
+  std::vector<VideoCommon::IR::QueryCommand> queries;
+  std::vector<VideoCommon::IR::Predicate> conditions;
+  struct Bind {
+    size_t stage;
+    u32 slot;
+    bool enabled;
+    GPUVAddr address;
+    u32 size;
+    bool operator==(const Bind &) const = default;
+  };
+  std::vector<Bind> binds;
+  struct ConstWrite {
+    GPUVAddr address;
+    std::vector<u32> words;
+    bool operator==(const ConstWrite &) const = default;
+  };
+  std::vector<ConstWrite> const_writes;
   // Stream position of each emission
   std::vector<size_t> ir_emits;
   void EmitIrBlocks() {
     ir_emits.push_back(stream.Size());
     ir_dirty = 0;
-    stream_run_open = false;
   }
 
   Fixture() {
     draw.on_method = [this](u32 m, u32 a) {
       effects.push_back(
-          {m, a, regs.reg_array[0x700], u32(current_dma_segment)});
-      observed.push_back(regs.reg_array);
+          {m, a, front_regs.reg_array[0x700], u32(current_dma_segment)});
+      observed.push_back(front_regs.reg_array);
     };
     method_sink.reserve(256);
     for (u32 i = 0; i < execution_mask.size(); ++i)
@@ -170,10 +202,28 @@ struct Fixture : Engines::EngineInterface {
   }
   bool IsMethodExecutable(u32);
   u32 ProcessShadowRam(u32, u32);
-  void ProcessQueryCondition() { effects.push_back({1, 2, 3, 4}); }
-  void ProcessMethodCall(u32, u32);
+  void ProcessRenderCondition(const VideoCommon::IR::Predicate &next) {
+    conditions.push_back(next);
+  }
+  void ProcessQuery(const VideoCommon::IR::QueryCommand &query) { queries.push_back(query); }
+  void ProcessCBBind(size_t stage, u32 slot, bool enabled, GPUVAddr address, u32 size) {
+    binds.push_back({stage, slot, enabled, address, size});
+  }
+  void BackConstBufferData(GPUVAddr address, std::span<const u32> words) {
+    const_writes.push_back({address, {words.begin(), words.end()}});
+  }
+  bool ShouldExecuteClear() { return execute_on; }
+  void FrontDraw(const VideoCommon::IR::DrawArgs &, std::span<const u32> = {});
+  void FrontClear(u32);
+  void FrontDrawTexture();
+  void FrontFeedback();
+  void FrontQuery();
+  void FrontRenderCondition();
+  void FrontUpload();
+  void FrontSync(VideoCommon::IR::SyncOperation, u32 = 0);
+  void FrontState();
+  void ClearStream();
   void CallMethod(u32, u32, bool);
-  void ProcessDirtyRegisters(u32, u32);
   void PushMethod(u32, u32) override;
   void PushMethodRun(u32, std::span<const Tegra::CommandHeader>) override;
   void ConsumeSinkImpl() override;
@@ -184,15 +234,14 @@ struct Fixture : Engines::EngineInterface {
   void ProcessMacro(u32 m, const u32 *a, u32 n, bool last) {
     effects.push_back({m, *a, n, u32(last)});
   }
-  void ProcessMacroBind(u32) {}
-  void ProcessFirmwareCall4() {}
-  void ProcessCBData(u32) {}
-  void ProcessCBBind(u32) {}
-  void FrontBindUniform(size_t) {}
-  void ProcessQueryGet() {}
-  void ProcessCounterReset() {}
-  void ProcessSyncPoint() {}
-  void ProcessCBMultiData(const u32 *, u32) {}
+  struct FrontUniform {
+    GPUVAddr address;
+    u32 size;
+  };
+  std::array<std::array<FrontUniform, Regs::MaxConstBuffers>, Regs::MaxShaderStage>
+      front_uniforms{};
+  void FrontPrefetchUniform(size_t, u32) {}
+  void FrontBindUniform(size_t);
   bool AnySegmentDirty(const std::vector<std::pair<GPUVAddr, size_t>> &) const {
     return false;
   }
@@ -204,19 +253,16 @@ struct Fixture : Engines::EngineInterface {
   template <typename Values>
   void FrontWriteRun(u32, size_t, Values &&);
   void StreamHeader(StreamKind, u32);
-  void FrontMethodCall(u32, u32, u32);
+  void FrontCallMethod(u32, u32, u32);
   void RunWords(const u32 *, size_t, std::vector<HLECall> &);
   // Threaded: the stream runs at Publish, RunExclusive runs at once
   bool threaded{};
   bool IsThreaded() const { return threaded; }
   void DrainStream() {
-    stream_run_open = false;
     RunWords(stream.Data(), stream.Size(), hle_calls);
-    stream.Clear();
-    stream_writes_memory = false;
+    ClearStream();
     stream_write_ranges.clear();
     stream_writes_anywhere = false;
-    hle_count = 0;
   }
   void Publish() { DrainStream(); }
   void SyncBack() { DrainStream(); }
@@ -375,19 +421,20 @@ void Compare(Fixture &a, Fixture &b) {
   a.DrainStream();
   b.DrainStream();
   Check(a.regs.reg_array == b.regs.reg_array, "register mismatch");
+  Check(a.regs.reg_array == a.front_regs.reg_array, "a register was not sent to verify");
   Check(a.shadow_state.reg_array == b.shadow_state.reg_array,
         "shadow mismatch");
-  Check(a.dirty.flags == b.dirty.flags, "dirty mismatch");
   Check(a.observed == b.observed, "register state at executable mismatch");
   Check(a.effects == b.effects, "executable effects/order/address mismatch");
 }
 void MacroStreamTests() {
-  // What a macro that draws leaves in the registers, on both sides
+  // A macro that draws, and what it leaves in the registers
   struct Effects : CachedMacro {
     Fixture& f;
+    std::vector<u32> executed;
     explicit Effects(Fixture& f_) : f(f_) {}
     void Execute(const std::vector<u32>& parameters, u32) override {
-      f.regs.reg_array[0x700] = parameters[0];
+      executed.push_back(parameters[0]);
     }
     void FrontEffects(const std::vector<u32>& parameters) override {
       f.front_regs.reg_array[0x700] = parameters[0];
@@ -396,28 +443,36 @@ void MacroStreamTests() {
   Fixture f;
   {
     Fixture run;
-    run.dirty.has_plain_effects = false;
+    run.verify_registers = false;
+    run.ir_use_values = {0, 1};
+    run.ir_use_indices[0x701] = 1;
     run.FrontWrite(0x700, 1);
-    run.FrontWrite(0x701, 2);
-    run.FrontWrite(0x700, 3);
-    run.FrontWriteRun(0x701, 2, [](size_t i) { return static_cast<u32>(4 + i); });
-    Check(run.stream.Size() == 4, "overlapping plain writes should use a single run");
-    run.DrainStream();
-    Check(run.regs.reg_array[0x700] == 3 && run.regs.reg_array[0x701] == 4 &&
-              run.regs.reg_array[0x702] == 5, "plain writes lost their final value");
-    run.dirty.has_plain_effects = true;
-    run.FrontWrite(0x700, 7);
-    run.FrontWrite(0x700, 8);
-    Check(run.stream.Size() == 4, "dirty observers need both writes");
+    Check(run.ir_dirty == 0, "a register no block reads marked one");
+    run.FrontWriteRun(0x700, 3, [](size_t i) { return static_cast<u32>(4 + i); });
+    Check(run.front_regs.reg_array[0x702] == 6 && run.ir_dirty == 1 && run.stream.Empty(),
+          "registers went to the GPU thread");
   }
   Effects effects(f);
+  f.FrontWrite(MAXWELL3D_REG_INDEX(index_buffer.limit_addr_low), 0x123);
+  f.FrontWrite(InstanceMaskRegister, 0xFF);
+  f.FrontWrite(MAXWELL3D_REG_INDEX(const_buffer.address_low), 0x4000);
   f.FrontHLEMacro(&effects, {42}, 0);
+  f.FrontWrite(InstanceMaskRegister, 0);
+  const Maxwell3D::MacroRegisters& snapshot = f.hle_calls[0].registers;
+  Check(snapshot.index_buffer.limit_addr_low == 0x123 && snapshot.instance_mask == 0xFF &&
+            snapshot.const_buffer == 0x4000 && !snapshot.topology,
+        "the macro lost the registers of its call");
   f.DrainStream();
-  Check(f.regs.reg_array[0x700] == 42 && f.front_regs.reg_array[0x700] == 42,
-        "register effects differ between the two sides");
-  f.FrontWrite(0x700, 0);
+  Check(effects.executed == std::vector<u32>{42} && f.front_regs.reg_array[0x700] == 42,
+        "the macro did not run, or left other registers");
+  f.FrontWrite(MAXWELL3D_REG_INDEX(topology_override),
+               static_cast<u32>(Regs::PrimitiveTopologyOverride::Lines));
+  f.FrontHLEMacro(&effects, {42}, 0);
+  Check(f.hle_calls[0].registers.topology == Regs::PrimitiveTopology::Lines ||
+            f.front_regs.primitive_topology_control !=
+                Regs::PrimitiveTopologyControl::UseSeparateState,
+        "the macro lost the topology override");
   f.DrainStream();
-  Check(f.regs.reg_array[0x700] == 0, "write after fallback was incorrectly elided");
 
   // Dirty indirect arguments stay on the GPU unless Execute needs a fallback, the guest copy is
   // read again without a flush
@@ -473,6 +528,7 @@ void MacroStreamTests() {
   // Uploads of zeros are queued without their data
   {
     Fixture z;
+    z.verify_registers = false;
     z.FrontInlineUpload(0x100001000, 0x1002, nullptr);
     Check(z.stream.Size() < 16 && z.stream_write_ranges.size() == 1 &&
               z.stream_write_ranges[0] ==
@@ -480,8 +536,8 @@ void MacroStreamTests() {
               !z.stream_writes_anywhere,
           "an upload of zeros queued its data, or did not tell its range");
     z.DrainStream();
-    Check(z.regs.upload.line_length_in == 0x1002 && z.regs.upload.line_count == 1 &&
-              z.regs.upload.dest.Address() == 0x100001000 && z.upload_state.execs == 1 &&
+    Check(z.upload_regs.line_length_in == 0x1002 && z.upload_regs.line_count == 1 &&
+              z.upload_regs.dest.Address() == 0x100001000 && z.upload_state.execs == 1 &&
               z.upload_state.words == std::vector<u32>(0x401),
           "an upload of zeros did not run");
     const u32 value = 7;
@@ -502,32 +558,172 @@ void MacroStreamTests() {
     t.current_macro_payload = true;
     t.FrontHLEMacro(&macro, {8}, 0);
     // Once before Execute, once for decode
-    Check(t.hle_count == 0 && t.refreshes == 2 && t.regs.reg_array[0x700] == 8,
+    Check(t.hle_count == 0 && t.refreshes == 2 && t.front_regs.reg_array[0x700] == 8,
           "decode did not refresh the parameters of the register effects");
   }
 }
 
 // The IR blocks go in the stream before the draw that uses them, and only after a change
 void IrBlockTests() {
-  constexpr u32 state = 0x700, begin = MAXWELL3D_REG_INDEX(draw.begin);
+  constexpr u32 state = 0x700;
   Fixture f;
   f.threaded = true;
-  f.ir_use_values = {0, 1, VideoCommon::IR::DrawMethodBit};
+  f.verify_registers = false;
+  f.ir_use_values = {0, 1};
   f.ir_use_indices[state] = 1;
-  f.ir_use_indices[begin] = 2;
   const std::array<CommandHeader, 2> values{CommandHeader{5}, CommandHeader{6}};
   f.PushMethodRun(state, values);
   Check(f.ir_dirty == 1 && f.ir_emits.empty(), "a register run did not mark its IR block");
-  const size_t before_draw = f.stream.Size();
-  f.CallMethod(begin, 0, true);
-  Check(f.ir_emits == std::vector<size_t>{before_draw} && f.stream.Size() == before_draw + 2,
+  VideoCommon::IR::DrawArgs args{};
+  args.count = 3;
+  f.FrontDraw(args);
+  Check(f.ir_emits == std::vector<size_t>{0} && !f.stream.Empty(),
         "the IR blocks were not queued before the draw");
   f.PushMethodRun(state, values);
-  f.CallMethod(begin, 0, true);
+  f.FrontDraw(args);
   Check(f.ir_emits.size() == 1, "unchanged registers queued the IR blocks again");
   f.PushMethod(state, 9);
-  f.CallMethod(begin, 0, true);
+  const std::array<u32, 3> indices{7, 8, 9};
+  args.indexed = 1;
+  f.FrontDraw(args, indices);
   Check(f.ir_emits.size() == 2, "a changed register kept the old IR block");
+  f.DrainStream();
+  Check(f.ir.draws.size() == 3 && f.ir.draws[0].count == 3 && f.ir.draws[0].indexed == 0 &&
+            f.ir.draws[2].indexed == 1 && f.ir.indices.size() == sizeof(indices) &&
+            std::memcmp(f.ir.indices.data(), indices.data(), sizeof(indices)) == 0,
+        "a draw lost its arguments or its indices");
+  Check(f.raster.lock_releases == 0, "a draw gave back the locks draws keep");
+  f.execute_on = false;
+  f.FrontDraw(args);
+  f.FrontClear(1);
+  f.DrainStream();
+  Check(f.ir.draws.size() == 3 && f.raster.clears.empty(), "a skipped draw or clear ran");
+}
+
+// What the methods with effects queue
+void CommandTests() {
+  using VideoCommon::IR::SyncOperation;
+  using Report = Regs::ReportSemaphore;
+  Fixture f;
+  f.verify_registers = false;
+  const auto write = [&f](u32 method, u32 value) { f.CallMethod(method, value, true); };
+
+  // Data that follows the last one goes in the same entry, and only then
+  write(MAXWELL3D_REG_INDEX(const_buffer.size), 0x1000);
+  write(MAXWELL3D_REG_INDEX(const_buffer.address_low), 0x8000);
+  write(MAXWELL3D_REG_INDEX(const_buffer.offset), 0x10);
+  write(MAXWELL3D_REG_INDEX(const_buffer.buffer), 1);
+  write(MAXWELL3D_REG_INDEX(const_buffer.buffer) + 1, 2);
+  write(MAXWELL3D_REG_INDEX(const_buffer.offset), 0x40);
+  write(MAXWELL3D_REG_INDEX(const_buffer.buffer), 3);
+  write(MAXWELL3D_REG_INDEX(wait_for_idle), 0);
+  write(MAXWELL3D_REG_INDEX(const_buffer.buffer), 4);
+  Check(f.front_regs.const_buffer.offset == 0x48, "constant data left another offset");
+  f.DrainStream();
+  write(MAXWELL3D_REG_INDEX(const_buffer.buffer), 5);
+  f.DrainStream();
+  const std::vector<Fixture::ConstWrite> expected{
+      {0x8010, {1, 2}}, {0x8040, {3}}, {0x8044, {4}}, {0x8048, {5}}};
+  Check(f.const_writes == expected, "constant data went elsewhere");
+  Check(f.raster.syncs.size() == 1 && f.raster.syncs[0].operation == SyncOperation::WaitForIdle,
+        "a barrier was lost");
+
+  // A bind keeps the buffer the registers selected then
+  const auto bind = [&](u32 slot, bool valid) {
+    Regs::BindGroup group{};
+    group.shader_slot.Assign(slot);
+    group.valid.Assign(valid ? 1 : 0);
+    write(MAXWELL3D_REG_INDEX(bind_groups[1].raw_config), group.raw_config);
+  };
+  bind(3, true);
+  write(MAXWELL3D_REG_INDEX(const_buffer.address_low), 0x9000);
+  bind(17, false);
+  bind(31, true); // there is no such slot
+  f.DrainStream();
+  Check(f.binds == std::vector<Fixture::Bind>{{1, 3, true, 0x8000, 0x1000},
+                                              {1, 17, false, 0x9000, 0x1000}},
+        "constant buffer binds");
+
+  // Queries
+  write(MAXWELL3D_REG_INDEX(report_semaphore.address_low), 0x500);
+  write(MAXWELL3D_REG_INDEX(report_semaphore.payload), 77);
+  const auto query = [&](Report::Operation operation, bool is_short) {
+    decltype(Report::query) value{};
+    value.operation.Assign(operation);
+    value.short_query.Assign(is_short ? 1 : 0);
+    write(MAXWELL3D_REG_INDEX(report_semaphore.query), value.raw);
+  };
+  query(Report::Operation::Release, true);
+  query(Report::Operation::ReportOnly, false);
+  f.DrainStream();
+  using Flags = VideoCommon::QueryPropertiesFlags;
+  Check(f.queries.size() == 2 && f.queries[0].gpu_addr == 0x500 && f.queries[0].payload == 77 &&
+            f.queries[0].flags == Flags::IsAFence && f.queries[1].flags == Flags::HasTimeout,
+        "queries");
+  write(MAXWELL3D_REG_INDEX(clear_report_value),
+        static_cast<u32>(Regs::ClearReport::ZPassPixelCount));
+  f.DrainStream();
+  Check(f.raster.resets ==
+            std::vector<VideoCommon::QueryType>{VideoCommon::QueryType::ZPassPixelCount64},
+        "counter reset");
+
+  // Transform feedback reaches queries without a draw, and each start is a session
+  constexpr u32 enable = MAXWELL3D_REG_INDEX(transform_feedback_enabled);
+  f.ir_use_values = {0, VideoCommon::IR::FeedbackBit,
+                     VideoCommon::IR::FeedbackBit | VideoCommon::IR::FeedbackSessionBit};
+  f.ir_use_indices[MAXWELL3D_REG_INDEX(transform_feedback.controls)] = 1;
+  f.ir_use_indices[MAXWELL3D_REG_INDEX(transform_feedback.controls) + 2] = 1;
+  f.ir_use_indices[enable] = 2;
+  write(enable, 1);
+  write(MAXWELL3D_REG_INDEX(transform_feedback.controls) + 2, 16);
+  query(Report::Operation::Release, true);
+  f.DrainStream();
+  const u32 session = f.feedback.session;
+  Check(f.feedback.enabled == 1 && f.feedback.buffers[0].stride == 16, "transform feedback state");
+  query(Report::Operation::Release, true);
+  const size_t only_query = f.stream.Size();
+  f.DrainStream();
+  Check(only_query == 1 + sizeof(VideoCommon::IR::QueryCommand) / 4, "unchanged state sent again");
+  write(enable, 0);
+  write(enable, 1);
+  f.FrontDraw({});
+  f.DrainStream();
+  Check(f.feedback.enabled == 1 && f.feedback.session != session, "a new session was lost");
+
+  // Syncpoints
+  write(MAXWELL3D_REG_INDEX(sync_info), 9);
+  Fixture::DecodeSyncpoints syncpoints;
+  f.decode_syncpoints = &syncpoints;
+  write(MAXWELL3D_REG_INDEX(sync_info), 9);
+  f.raster.syncs.clear();
+  f.DrainStream();
+  Check(f.raster.syncs.size() == 2 && f.raster.syncs[0].operation == SyncOperation::Signal &&
+            f.raster.syncs[1].operation == SyncOperation::SignalAtDecode &&
+            f.raster.syncs[1].value == 9 && syncpoints.increments == std::vector<u32>{9},
+        "syncpoint");
+
+  // Render condition: its address alone matters only when it is read
+  constexpr u32 mode = MAXWELL3D_REG_INDEX(render_enable.mode);
+  constexpr u32 address = MAXWELL3D_REG_INDEX(render_enable.address_low);
+  using Mode = VideoCommon::IR::Predicate::Mode;
+  write(mode, static_cast<u32>(Regs::RenderEnable::Mode::True));
+  write(address, 0x700);
+  write(mode, static_cast<u32>(Regs::RenderEnable::Mode::IfEqual));
+  write(address, 0x800);
+  write(MAXWELL3D_REG_INDEX(render_enable_override),
+        static_cast<u32>(Regs::RenderEnable::Override::NeverRender));
+  f.DrainStream();
+  Check(f.conditions.size() == 4 && f.conditions[0].mode == Mode::Disabled &&
+            f.conditions[1].mode == Mode::IfEqual && f.conditions[1].address == 0x700 &&
+            f.conditions[2].address == 0x800 && f.conditions[3].mode == Mode::Never,
+        "render conditions");
+
+  f.FrontDrawTexture();
+  f.FrontClear(2);
+  f.DrainStream();
+  Check(f.raster.texture_draws == 1 && f.raster.clears.size() == 1 &&
+            f.raster.clears[0].layer_count == 2,
+        "a clear or a texture draw was lost");
 }
 
 struct PrefetchEngine : Engines::EngineInterface {
@@ -1100,17 +1296,13 @@ void Tests() {
       ref.subchannels.fill(&b);
       for (size_t i = 0; i < Regs::NUM_REGS; ++i) {
         a.shadow_state.reg_array[i] = b.shadow_state.reg_array[i] = u32(i * 3);
-        a.dirty.tables[0][i] = b.dirty.tables[0][i] = u8(i % 254);
-        a.dirty.tables[1][i] = b.dirty.tables[1][i] = u8((i * 7) % 254);
       }
-      a.dirty.UpdateRegisterEffects();
-      b.dirty.UpdateRegisterEffects();
       std::vector<CommandHeader> c;
       Append(c, MAXWELL3D_REG_INDEX(shadow_ram_control), {control});
       Append(c, 0x700, {1, 2, 3, 4, 5, 6});
       Append(c, 0x700, {1, 2, 3, 4, 5, 6});
       Append(c, 0x710, {7, 8, 9, 10}, SubmissionMode::IncreaseOnce);
-      Append(c, MAXWELL3D_REG_INDEX(topology_override), {1});
+      Append(c, MAXWELL3D_REG_INDEX(index_buffer.count), {1});
       Append(c, 0x720, {3, 4, 5}, SubmissionMode::NonIncreasing);
       c.push_back(Header(0x730, 33, SubmissionMode::Inline));
       Append(c, MAXWELL3D_REG_INDEX(draw.begin), {3});
@@ -1119,7 +1311,7 @@ void Tests() {
       Append(c, 0xe00, {11, 12, 13}, SubmissionMode::IncreaseOnce);
       Append(c, MAXWELL3D_REG_INDEX(shadow_ram_control), {2});
       Append(c, 0x700, {99, 98, 97}, SubmissionMode::Increasing);
-      Append(c, MAXWELL3D_REG_INDEX(topology_override), {2});
+      Append(c, MAXWELL3D_REG_INDEX(index_buffer.count), {2});
       for (size_t i = 0; i < c.size(); i += split) {
         auto part = std::span(c).subspan(i, std::min(split, c.size() - i));
         d.ProcessCommands(part);
@@ -1178,7 +1370,7 @@ void Tests() {
   Check(original.method_sink.size() == 64 && counted.method_sink.empty(),
         "queued writes were not eliminated");
   run.clear();
-  Append(run, MAXWELL3D_REG_INDEX(topology_override), {1});
+  Append(run, MAXWELL3D_REG_INDEX(index_buffer.count), {1});
   measured.ProcessCommands(run);
   old.ProcessCommands(run);
   Check(counted.runs == 1 && counted.drains == 0 && original.drains == 1 &&
@@ -1203,7 +1395,7 @@ void Tests() {
                  rng() % 8));
       for (u32 i = 0; i < count; ++i)
         c.push_back(CommandHeader{rng()});
-      Append(c, MAXWELL3D_REG_INDEX(topology_override), {rng() % 4});
+      Append(c, MAXWELL3D_REG_INDEX(index_buffer.count), {rng() % 4});
     }
     for (size_t i = 0; i < c.size();) {
       size_t n = std::min<size_t>(1 + rng() % 17, c.size() - i);
@@ -1247,40 +1439,6 @@ double Bench(size_t run, bool changed, u32 control) {
   return std::chrono::duration<double, std::nano>(end - start).count() / loops;
 }
 
-// Evaluate the fork's NullEntry filtering independently from DMA batching.
-struct FilteredDirty : Fixture {
-  void ProcessDirtyRegisters(u32 method, u32 argument) {
-    if (regs.reg_array[method] == argument)
-      return;
-    regs.reg_array[method] = argument;
-    for (const auto &table : dirty.tables)
-      if (const u8 flag = table[method]; flag != 0)
-        dirty.flags[flag] = true;
-  }
-};
-#if defined(_MSC_VER)
-#define TEST_NOINLINE __declspec(noinline)
-#else
-#define TEST_NOINLINE __attribute__((noinline))
-#endif
-template <class Engine> TEST_NOINLINE void DirtyWrite(Engine &f, u32 argument) {
-  f.ProcessDirtyRegisters(0x700, argument);
-}
-template <class Engine> double DirtyBench(u8 first, u8 second) {
-  Engine f;
-  f.dirty.tables[0][0x700] = first;
-  f.dirty.tables[1][0x700] = second;
-  f.dirty.UpdateRegisterEffects();
-  const auto start = std::chrono::steady_clock::now();
-  for (u32 i = 0; i < 2000000; ++i)
-    DirtyWrite(f, i);
-  const auto end = std::chrono::steady_clock::now();
-  Check(f.regs.reg_array[0x700] == 1999999, "dirty benchmark result");
-  // Keep the flags observable so the compiler cannot drop the hot writes.
-  std::fprintf(stderr, "flags=%zu ", f.dirty.flags.count());
-  return std::chrono::duration<double, std::nano>(end - start).count() /
-         2000000;
-}
 void ComputePayloadRereadTests() {
   struct ComputePayloadEngine : Engines::EngineInterface {
     std::vector<std::vector<u32>> payloads;
@@ -1363,56 +1521,8 @@ void ComputePayloadRereadTests() {
 }
 
 void TestCommandStream();
-void IrOnlyElisionTests() {
-  const u32 vb_reg = MAXWELL3D_REG_INDEX(vertex_streams);
-  const u32 tfb_reg = MAXWELL3D_REG_INDEX(transform_feedback_enabled);
-  std::array<VideoCommon::IR::RegisterUse, Regs::NUM_REGS> uses{};
-  std::array<u8, Regs::NUM_REGS> indices{};
-  std::array<VideoCommon::IR::RegisterUse, 3> table{
-      0,
-      VideoCommon::IR::KindBit(VideoCommon::IR::BlockKind::VertexBuffers) | VideoCommon::IR::IrOnlyBit,
-      VideoCommon::IR::KindBit(VideoCommon::IR::BlockKind::TransformFeedback),
-  };
-  for (u32 i = 0; i < 4; ++i) {
-    uses[vb_reg + i] = table[1];
-    indices[vb_reg + i] = 1;
-  }
-  uses[tfb_reg] = table[2];
-  indices[tfb_reg] = 2;
-
-  Fixture f;
-  f.ir_uses = {indices.data(), table.data()};
-  f.dirty.ir_uses_table = uses.data();
-  f.dirty.allow_drop_ir_regs = true;
-  f.dirty.UpdateRegisterEffects();
-  Check(f.dirty.drop_ir_regs.load(), "drop_ir_regs enabled when no IrOnly effects");
-
-  // Metal-style dirty table entry on a non-IrOnly register (transform_feedback_enabled) must
-  // still allow IrOnly elision while keeping has_plain_effects true
-  f.dirty.tables[0][tfb_reg] = 1;
-  f.dirty.UpdateRegisterEffects();
-  Check(f.dirty.has_plain_effects.load() && f.dirty.drop_ir_regs.load(),
-        "non-IrOnly dirty table entry keeps drop_ir_regs enabled");
-
-  // Writing an IrOnly register updates front_regs and ir_dirty without emitting StreamRegs
-  f.FrontWrite(vb_reg, 0x1234);
-  Check(f.front_regs.reg_array[vb_reg] == 0x1234 && f.stream.Size() == 0 &&
-            (f.ir_dirty & VideoCommon::IR::KindBit(VideoCommon::IR::BlockKind::VertexBuffers)) != 0,
-        "FrontWrite elides StreamRegs for IrOnly register");
-
-  // FrontWriteRun over all-IrOnly registers emits zero words
-  const std::array<u32, 4> vb_vals{0x11, 0x22, 0x33, 0x44};
-  f.FrontWriteRun(vb_reg, vb_vals.size(), [&](size_t i) { return vb_vals[i]; });
-  Check(f.stream.Size() == 0 && f.front_regs.reg_array[vb_reg + 3] == 0x44,
-        "FrontWriteRun elides StreamRegs for all-IrOnly run");
-
-  // Non-IrOnly register still emits StreamRegs
-  f.FrontWrite(tfb_reg, 1);
-  Check(f.stream.Size() == 2, "non-IrOnly register still emits StreamRegs");
-}
-
 void QueueTests();
-int main(int argc, char **) {
+int main(int argc, char **) try {
   Tests();
   MacroStreamTests();
   IrBlockTests();
@@ -1423,18 +1533,11 @@ int main(int argc, char **) {
   SharedEngineTests();
   UnpublishedWritesTests();
   TestCommandStream();
-  IrOnlyElisionTests();
+  CommandTests();
   QueueTests();
   if (argc < 2)
     return 0;
   std::puts("run,changed,shadow,sample,baseline_ns,candidate_ns");
-  for (auto pair : {std::pair<u8, u8>{0, 0}, {1, 0}, {1, 2}, {80, 0}, {80, 81}})
-    for (int i = 0; i < 9; ++i) {
-      double b = DirtyBench<Fixture>(pair.first, pair.second),
-             a = DirtyBench<FilteredDirty>(pair.first, pair.second);
-      std::fprintf(stderr, "dirty %u %u %d %.3f %.3f\n", pair.first,
-                   pair.second, i, b, a);
-    }
   for (size_t run : {1u, 4u, 16u, 64u}) {
     double before = Bench<BaselineDma, QueuedFixture>(run, false, 2),
            after = Bench<Dma, QueuedFixture>(run, false, 2);
@@ -1455,4 +1558,7 @@ int main(int argc, char **) {
           std::printf("%zu,%d,%u,%d,%.3f,%.3f\n", run, changed, shadow, sample,
                       before, after);
         }
+} catch (const std::exception &error) {
+  std::fprintf(stderr, "FAIL: %s\n", error.what());
+  return 1;
 }
