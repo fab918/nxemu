@@ -32,18 +32,9 @@
 namespace Metal {
 using namespace Common::Literals;
 
-struct ReadbackShadow : VideoCommon::ReadbackShadow<Owned<MTL::Buffer>> {
-    ReadbackShadow(VideoCommon::ReadbackShadowLease lease_, Scheduler& scheduler_,
-                   Owned<MTL::Buffer> buffer_)
-        : VideoCommon::ReadbackShadow<Owned<MTL::Buffer>>{std::move(lease_), std::move(buffer_)},
-          scheduler{scheduler_} {}
-
-    ~ReadbackShadow() {
-        scheduler.KeepAlive(buffer.get(), buffer.get());
-    }
-
-    Scheduler& scheduler;
-};
+ReadbackShadow::~ReadbackShadow() {
+    scheduler.KeepAlive(buffer.get(), buffer.get());
+}
 
 namespace {
 constexpr const char* READBACK_KERNELS_MSL = R"MSL(
@@ -400,9 +391,8 @@ MTL::Texture* Buffer::View(u32 offset, u32 size, VideoCore::Surface::PixelFormat
 BufferCacheRuntime::BufferCacheRuntime(const Device& device_, MemoryAllocator& memory_allocator_,
                                        Scheduler& scheduler_, StagingBufferPool& staging_pool_)
     : HostRuntimeCore{scheduler_, staging_pool_}, device{device_},
-      memory_allocator{memory_allocator_}, index_pass{device_, scheduler_, staging_pool_} {
-    readback_shadow_budget =
-        std::make_shared<VideoCommon::ReadbackShadowBudget>(GetDeviceLocalMemory());
+      memory_allocator{memory_allocator_}, index_pass{device_, scheduler_, staging_pool_},
+      readback_shadows{GetDeviceLocalMemory()} {
     if (device.HasUnifiedMemory()) {
         prefetch_buffer = memory_allocator.CreateBuffer(prefetch_ring.SIZE, MemoryUsage::Upload);
         if (prefetch_buffer) {
@@ -437,7 +427,7 @@ bool BufferCacheRuntime::EnsureReadbackPipelines() {
     Owned<MTL::Library> library = BuildLibrary(device, shader);
     if (!library) {
         LOG_WARNING(Render_Metal, "Failed to compile GPU readback compute kernels");
-        differential_readback_enabled = false;
+        readback_shadows.Disable();
         return false;
     }
     readback_delta_pipeline =
@@ -445,27 +435,14 @@ bool BufferCacheRuntime::EnsureReadbackPipelines() {
     tracked_readback_pipeline =
         BuildComputePipeline(device, library.get(), "tracked_readback", "nxemu tracked readback");
     if (!readback_delta_pipeline) {
-        differential_readback_enabled = false;
+        readback_shadows.Disable();
     }
     return readback_delta_pipeline && tracked_readback_pipeline;
 }
 
 bool BufferCacheRuntime::CanDifferentialReadback(const Buffer& buffer,
                                                  const VideoCommon::BufferCopy& copy) const {
-    return differential_readback_enabled && buffer.Handle() != nullptr &&
-           VideoCommon::SuitsDifferentialReadback(copy, buffer.SizeBytes()) &&
-           (buffer.readback_shadow || readback_shadow_budget->Fits(buffer.SizeBytes()));
-}
-
-void BufferCacheRuntime::InvalidateReadbackReference(Buffer& buffer, u64 offset, u64 size) {
-    if (buffer.readback_shadow) {
-        buffer.readback_shadow->reference.Invalidate(offset, size);
-    }
-}
-
-std::shared_ptr<Common::ReadbackCpuReference> BufferCacheRuntime::GetReadbackCpuReference(
-    const Buffer& buffer) const {
-    return buffer.readback_shadow->cpu_reference;
+    return buffer.Handle() != nullptr && readback_shadows.CanCompare(buffer, copy);
 }
 
 bool BufferCacheRuntime::DifferentialReadback(Buffer& buffer, const StagingBufferRef& data,
@@ -480,22 +457,20 @@ bool BufferCacheRuntime::DifferentialReadback(Buffer& buffer, const StagingBuffe
         return false;
     }
     try {
-        if (!buffer.readback_shadow) {
-            const u64 bytes = buffer.SizeBytes();
-            std::optional<VideoCommon::ReadbackShadowLease> lease =
-                VideoCommon::ReadbackShadowLease::Take(readback_shadow_budget, bytes);
-            if (!lease) {
-                return false;
-            }
-            Owned<MTL::Buffer> shadow_buf =
-                memory_allocator.CreateBuffer(bytes, MemoryUsage::DeviceLocal);
-            if (!shadow_buf) {
-                return false;
-            }
-            shadow_buf->setLabel(MTLSTR("nxemu readback shadow"));
-            buffer.readback_shadow = std::make_shared<ReadbackShadow>(
-                std::move(*lease), scheduler, std::move(shadow_buf));
-            has_readback_references = true;
+        if (!readback_shadows.Ensure(
+                buffer,
+                [&](VideoCommon::ReadbackShadowLease lease,
+                    u64 bytes) -> std::shared_ptr<ReadbackShadow> {
+                    Owned<MTL::Buffer> shadow_buf =
+                        memory_allocator.CreateBuffer(bytes, MemoryUsage::DeviceLocal);
+                    if (!shadow_buf) {
+                        return nullptr;
+                    }
+                    shadow_buf->setLabel(MTLSTR("nxemu readback shadow"));
+                    return std::make_shared<ReadbackShadow>(std::move(lease), scheduler,
+                                                            std::move(shadow_buf));
+                })) {
+            return false;
         }
         Common::ReadbackReference& reference = buffer.readback_shadow->reference;
         const std::array<u32, 4> valid = reference.ValidMask(copy.src_offset, copy.size);
@@ -535,7 +510,7 @@ bool BufferCacheRuntime::DifferentialReadback(Buffer& buffer, const StagingBuffe
     } catch (const std::bad_alloc&) {
         LOG_WARNING(Render_Metal,
                     "Differential GPU readback disabled: host reference allocation failed");
-        differential_readback_enabled = false;
+        readback_shadows.Disable();
         return false;
     }
 }

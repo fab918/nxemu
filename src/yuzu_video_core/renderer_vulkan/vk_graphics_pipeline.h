@@ -358,13 +358,6 @@ private:
         const std::array<u32, Shader::Backend::SPIRV::NUM_TEXTURE_AND_IMAGE_SCALING_WORDS>&
             rescaling,
         u64 resolved_view_content, u64 pre_content_signal, u64 pre_content_version);
-    /// A uniform copied or read in place does not see what the draw itself writes to its range,
-    /// unlike one bound from its host buffer: the next draw binds it again. Called only when the
-    /// content signal moved while the draw was configured. @p rebound holds the watched slots the
-    /// draw bound (the others count as copied). Returns true when such a uniform was found, the
-    /// published buffer content stamp must then precede the writes.
-    [[nodiscard]] bool ExpireWrittenEphemeralUniforms(u64 pre_content_version,
-                                                      u64 rebound) noexcept;
     void UnpublishBindings() noexcept {
         if (published) {
             published->valid = false;

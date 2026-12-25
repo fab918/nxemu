@@ -379,12 +379,7 @@ void Scheduler::WorkerThread(std::stop_token stop_token) {
         }
 #endif
 
-        {
-            std::scoped_lock rl{reserve_mutex};
-
-            // Recycle the chunk back to the reserve.
-            chunk_reserve.emplace_back(std::move(work));
-        }
+        chunk_reserve.Give(std::move(work));
     }
 }
 
@@ -653,15 +648,6 @@ bool Scheduler::EndRenderPass(VkPipelineStageFlags extra_src_stages,
 }
 
 void Scheduler::AcquireNewChunk() {
-    std::scoped_lock rl{reserve_mutex};
-
-    if (chunk_reserve.empty()) {
-        // If we don't have anything reserved, we need to make a new chunk.
-        chunk = std::make_unique<CommandChunk>();
-    } else {
-        // Otherwise, we can just take from the reserve.
-        chunk = std::move(chunk_reserve.back());
-        chunk_reserve.pop_back();
-    }
+    chunk = chunk_reserve.Take();
 }
 } // namespace Vulkan

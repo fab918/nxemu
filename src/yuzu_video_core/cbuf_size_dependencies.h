@@ -169,6 +169,21 @@ public:
         }
     }
 
+    /// Refreshes the sizes of a graphics key that the shaders of the current draw depend on
+    template <typename GraphicsKey, typename Engine, typename ResourceTables>
+    void RefreshKey(GraphicsKey& key, const CbufSizeDependencies& dependencies,
+                    const Engine& engine, const ResourceTables& tables) {
+        Refresh(key.cbuf_sizes, key.unique_hashes, dependencies, [&](size_t stage, size_t bank) {
+            const auto& buffer = engine.state.shader_stages[stage].const_buffers[bank];
+            return buffer.enabled ? static_cast<u32>(buffer.size) : 0U;
+        });
+        key.texture_pool = {};
+        if ((ExtraMask() & TEXTURE_POOL_SIZE_BIT) != 0) {
+            const Shader::TexturePoolInfo pool = GraphicsTexturePoolInfo(tables);
+            key.texture_pool = {pool.num_textures, pool.linked_samplers ? 0U : pool.num_samplers};
+        }
+    }
+
     // Dependency bits above the bank range, combined over the current stages.
     u32 ExtraMask() const noexcept { return extra_mask; }
 

@@ -149,32 +149,12 @@ RasterizerVulkan::RasterizerVulkan(Core::Frontend::EmuWindow& emu_window_, Tegra
     state_tracker.Configure(pipeline_cache.Features());
     scheduler.SetQueryCache(query_cache);
     pipeline_cache.SetBeforeBlockingLookup([this] { ReleaseDrawLocks(); });
-    MasterSemaphore& master_semaphore = scheduler.GetMasterSemaphore();
-    lifetime_manager.BindQueueAtomics(
-        VideoCommon::QueueId::Graphics, master_semaphore.CurrentTickPtr(),
-        master_semaphore.KnownGpuTickPtr(), [&master_semaphore]() -> u64 {
-            master_semaphore.Refresh();
-            return master_semaphore.KnownGpuTick();
-        });
-    texture_cache.SetLifetimeManager(&lifetime_manager);
-    buffer_cache.SetLifetimeManager(&lifetime_manager);
-    texture_cache.SetCoherenceManager(&coherence_manager, coherence_mode);
+    ConnectCaches();
     query_cache.SetCoherenceManager(&coherence_manager);
-    if (coherence_mode != VideoCommon::Coherence::ManagerMode::Off ||
-        coherence_manager.DependenciesEnabled()) {
-        device_memory.SetCoherenceManager(&coherence_manager);
-    }
 }
 
 RasterizerVulkan::~RasterizerVulkan() {
-    // The fence worker still uses the caches until it joins. Their manager outlives them.
-    device_memory.SetCoherenceManager(nullptr);
-    if (coherence_mode != VideoCommon::Coherence::ManagerMode::Off) {
-        coherence_manager.OnFrame(1);
-    }
-    // Query and buffer caches are destroyed before texture_cache. Drain while
-    // all scheduler callbacks and resources are still alive.
-    texture_cache.DrainGCReadbacks();
+    DisconnectCaches();
 }
 
 template <typename Func>
@@ -564,26 +544,12 @@ void RasterizerVulkan::DrawTexture(const VideoCommon::IR::DrawTextureCommand& dr
     const bool src_rescaling = texture_cache.IsRescaling() && texture.IsRescaled();
     const bool dst_rescaling = texture_cache.IsRescaling() && framebuffer->IsRescaled();
 
-    const auto ScaleSrc = [&](auto dim_f) -> s32 {
-        s32 dim = static_cast<s32>(dim_f);
-        return src_rescaling ? videoSettings.resolution_info.ScaleUp(dim) : dim;
-    };
-
-    const auto ScaleDst = [&](auto dim_f) -> s32 {
-        s32 dim = static_cast<s32>(dim_f);
-        return dst_rescaling ? videoSettings.resolution_info.ScaleUp(dim) : dim;
-    };
-
-    Region2D dst_region = {Offset2D{.x = ScaleDst(draw_texture_state.dst_x0),
-                                    .y = ScaleDst(draw_texture_state.dst_y0)},
-                           Offset2D{.x = ScaleDst(draw_texture_state.dst_x1),
-                                    .y = ScaleDst(draw_texture_state.dst_y1)}};
-    Region2D src_region = {Offset2D{.x = ScaleSrc(draw_texture_state.src_x0),
-                                    .y = ScaleSrc(draw_texture_state.src_y0)},
-                           Offset2D{.x = ScaleSrc(draw_texture_state.src_x1),
-                                    .y = ScaleSrc(draw_texture_state.src_y1)}};
-    Extent3D src_size = {static_cast<u32>(ScaleSrc(texture.size.width)),
-                         static_cast<u32>(ScaleSrc(texture.size.height)), texture.size.depth};
+    const VideoCommon::DrawTextureRegions regions{draw_texture_state, dst_rescaling, src_rescaling};
+    Extent3D src_size = texture.size;
+    if (src_rescaling) {
+        src_size.width = videoSettings.resolution_info.ScaleUp(src_size.width);
+        src_size.height = videoSettings.resolution_info.ScaleUp(src_size.height);
+    }
     // DrawTexture follows the same scissor selection and scaling as a regular draw.
     const VideoCommon::IR::ViewportsBlock& viewports = *ir_draw->viewports;
     const u32 up_scale = dst_rescaling ? videoSettings.resolution_info.up_scale : 1U;
@@ -601,7 +567,7 @@ void RasterizerVulkan::DrawTexture(const VideoCommon::IR::DrawTextureCommand& dr
         }
     }
     blit_image.BlitColor(framebuffer, texture.RenderTarget(), texture.ImageHandle(),
-                         sampler->Handle(), dst_region, src_region, src_size, scissor);
+                         sampler->Handle(), regions.dst, regions.src, src_size, scissor);
     if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
         texture_cache.RecordDrawTextureAccesses(scheduler.CurrentTick(), texture);
     }
@@ -1271,26 +1237,7 @@ void RasterizerVulkan::FlushCommands() {
 
 bool RasterizerVulkan::AccelerateConditionalRendering() {
     if (coherence_manager.DependenciesEnabled() && maxwell3d && gpu_memory) [[unlikely]] {
-        const VideoCommon::IR::Predicate predicate = maxwell3d->CurrentPredicate();
-        if (predicate.ReadsMemory() && predicate.address != 0) {
-            VideoCommon::Coherence::PhysicalDependencyTracker& deps =
-                coherence_manager.Dependencies();
-            const u64 bytes =
-                predicate.mode != VideoCommon::IR::Predicate::Mode::Conditional ? 24 : 8;
-            VideoCommon::Coherence::ScopedDependencyCommand dep_cmd(
-                &deps, VideoCommon::Coherence::CommandDescriptor{
-                           .kind = VideoCommon::Coherence::CommandClass::Query,
-                           .tick = scheduler.CurrentTick(),
-                           .mapping_gen = coherence_manager.MappingGeneration(),
-                           .gpu_mapping_gen = gpu_memory->MappingGeneration(),
-                       });
-            deps.AddGuestAccess(*gpu_memory, device_memory, predicate.address, bytes,
-                                VideoCommon::Coherence::AccessIntent::Read,
-                                VideoCommon::Coherence::AccessStage::Query,
-                                VideoCommon::Coherence::ResourceRef{
-                                    .domain = VideoCommon::Coherence::ResourceDomain::Query,
-                                });
-        }
+        RecordPredicateAccess(maxwell3d->CurrentPredicate());
     }
     gpu_memory->FlushCaching();
     if (scheduler.HasPendingComputeBarrier()) [[unlikely]] {

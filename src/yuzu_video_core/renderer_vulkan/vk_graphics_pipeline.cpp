@@ -33,6 +33,7 @@
 #include "yuzu_video_core/renderer_vulkan/vk_update_descriptor.h"
 #include "yuzu_video_core/shader_notify.h"
 #include "yuzu_video_core/texture_cache/texture_cache.h"
+#include "yuzu_video_core/vtg_draw.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
 #include "nxemu-video/video_settings.h"
 
@@ -1031,23 +1032,6 @@ namespace {
     }
     return h;
 }
-
-/// Tells a stage running as compute where the vertex attributes of the draw are
-void DescribeAttributes(const VideoCommon::IR::DrawBlocks& blocks,
-                        const std::array<u32, Maxwell::NumVertexArrays>& misalignments,
-                        std::array<u32, Shader::VtgDrawInfo::NUM_WORDS>& words) {
-    namespace DrawInfo = Shader::VtgDrawInfo;
-    const VideoCommon::IR::VertexInputBlock& input{*blocks.vertex_input};
-    for (size_t index = 0; index < DrawInfo::NUM_ATTRIBUTES; ++index) {
-        const VideoCommon::IR::VertexInputBlock::Attribute& attribute{input.attributes[index]};
-        const u32 stream{attribute.buffer};
-        u32* const attribute_words{&words[DrawInfo::ATTRIBUTES + index * DrawInfo::ATTRIBUTE_WORDS]};
-        attribute_words[DrawInfo::ATTRIBUTE_OFFSET] = misalignments[stream] + attribute.offset;
-        attribute_words[DrawInfo::ATTRIBUTE_STRIDE] = blocks.vertex_buffers->buffers[stream].stride;
-        attribute_words[DrawInfo::ATTRIBUTE_INSTANCED] = (input.instanced_mask >> stream) & 1;
-        attribute_words[DrawInfo::ATTRIBUTE_DIVISOR] = input.divisors[stream];
-    }
-}
 } // namespace
 
 u64 GraphicsPipeline::BindlessMisses() const noexcept {
@@ -1793,7 +1777,8 @@ void GraphicsPipeline::PublishBindings(
     // Only GPU writes raise the signal while a draw binds: uploads bring guest bytes, which a
     // copy already has. The draw bound every uniform.
     if (buffer_cache.ContentSignal() != pre_content_signal &&
-        ExpireWrittenEphemeralUniforms(pre_content_version, ~u64{0})) [[unlikely]] {
+        VideoCommon::Bindings::ExpireWrittenEphemeralUniforms(
+            pub.uniforms, watched_slots, buffer_cache, pre_content_version, ~u64{0})) [[unlikely]] {
         pub.stamp.buffer_content = pre_content_signal;
     }
     pub.rescaling = rescaling;
@@ -1801,30 +1786,6 @@ void GraphicsPipeline::PublishBindings(
     pub.alias_sync_count = texture_cache.AliasSyncCount();
     pub.read_only_buffers_valid = false;
     pub.valid = true;
-}
-
-bool GraphicsPipeline::ExpireWrittenEphemeralUniforms(u64 pre_content_version,
-                                                      u64 rebound) noexcept {
-    PublishedBindings& pub = *published;
-    const size_t count = std::min(watched_slots.slots.size(), pub.uniforms.slots.size());
-    bool expired = false;
-    for (size_t i = 0; i < count; ++i) {
-        const VideoCommon::Bindings::WatchedSlot w = watched_slots.slots[i];
-        if ((w.flags & VideoCommon::Bindings::WatchedSlot::FLAG_UNIFORM) == 0 ||
-            !buffer_cache.UniformContentChangedSince(w.stage, w.slot, pre_content_version)) {
-            continue;
-        }
-        // The last bind of the slot is this draw's when it bound it again; an earlier draw's
-        // bind is not known and counts as a copy
-        if (i < 64 && ((rebound >> i) & 1) != 0 &&
-            !buffer_cache.IsUniformEphemeral(w.stage, w.slot)) {
-            continue;
-        }
-        // Write versions only grow: the next draw finds this one changed and binds the slot
-        --pub.uniforms.slots[i].write_version;
-        expired = true;
-    }
-    return expired;
 }
 
 void GraphicsPipeline::PushInputAttachments() {
@@ -2121,8 +2082,8 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
                                                        pub.stamp.mapping, buffer_cache);
         }
         if (buffer_cache.ContentSignal() != now.buffer_content &&
-            ExpireWrittenEphemeralUniforms(
-                pre_content_version,
+            VideoCommon::Bindings::ExpireWrittenEphemeralUniforms(
+                pub.uniforms, watched_slots, buffer_cache, pre_content_version,
                 slot_count <= 64 ? changes.updated_uniform_slots_mask : u64{0})) [[unlikely]] {
             pub.stamp.buffer_content = now.buffer_content;
         }
@@ -2346,8 +2307,6 @@ void GraphicsPipeline::ConfigureVtg(bool is_indexed) {
     using Shader::VTG_LOCAL_SIZE;
     namespace DrawInfo = Shader::VtgDrawInfo;
     static constexpr size_t FRAGMENT_STAGE = 4;
-    static constexpr u32 MAX_INVOCATIONS = 1U << 20;
-    static constexpr VkDeviceSize MAX_SCRATCH_SIZE = 256ULL << 20;
 
     VtgState& state{*vtg};
     state.index_count = 0;
@@ -2507,23 +2466,18 @@ void GraphicsPipeline::ConfigureVtg(bool is_indexed) {
     const VideoCommon::IR::DrawArgs& args{ir_draw->command.args};
     const u32 vertices_per_primitive{state.geometry_bindings.vertices_per_primitive};
     const u32 indices_per_primitive{state.geometry_bindings.indices_per_primitive};
-    const auto scratch_fits{[&](u64 vertices, u64 primitives) {
-        return vertices <= MAX_INVOCATIONS && primitives <= MAX_INVOCATIONS &&
-               (vertices * state.vertex_stride +
-                primitives * (u64{vertices_per_primitive} * state.geometry_stride +
-                              indices_per_primitive)) *
-                       sizeof(u32) <=
-                   MAX_SCRATCH_SIZE;
-    }};
+    const VideoCommon::VtgScratch scratch{
+        .vertex_stride = state.vertex_stride,
+        .geometry_stride = state.geometry_stride,
+        .vertices_per_primitive = vertices_per_primitive,
+        .indices_per_primitive = indices_per_primitive,
+    };
     u32 vertex_count{};
     u32 instance_count{};
     u32 primitive_count{};
     u64 total_vertices{};
     u64 total_primitives{};
     if (indirect) {
-        // The counts are only known on the GPU. The buffers are sized for twice the largest draw
-        // seen with known counts or requested by earlier draws; a primitive uses at least one
-        // vertex.
         if (!state.has_feedback) {
             state.feedback =
                 state.staging_pool->Request(2 * sizeof(u32), MemoryUsage::Download, true);
@@ -2533,13 +2487,8 @@ void GraphicsPipeline::ConfigureVtg(bool is_indexed) {
         const u32 requested{
             std::atomic_ref<u32>(*reinterpret_cast<u32*>(state.feedback.mapped_span.data()))
                 .load(std::memory_order_relaxed)};
-        const u64 largest{std::max<u64>(state.largest_draw, requested)};
-        state.indirect_capacity = static_cast<u32>(std::min<u64>(
-            std::max<u64>(state.indirect_capacity, 2 * std::bit_ceil(largest)), MAX_INVOCATIONS));
-        while (state.indirect_capacity > VTG_LOCAL_SIZE &&
-               !scratch_fits(state.indirect_capacity, state.indirect_capacity)) {
-            state.indirect_capacity /= 2;
-        }
+        state.indirect_capacity = scratch.IndirectCapacity(
+            state.indirect_capacity, std::max<u64>(state.largest_draw, requested));
         total_vertices = state.indirect_capacity;
         total_primitives = state.indirect_capacity;
     } else {
@@ -2553,7 +2502,7 @@ void GraphicsPipeline::ConfigureVtg(bool is_indexed) {
             state.has_largest_draw = true;
         }
     }
-    const bool fits{scratch_fits(total_vertices, total_primitives)};
+    const bool fits{scratch.Fits(total_vertices, total_primitives)};
     const bool runs{(indirect || total_primitives != 0) && fits};
     if (!fits) {
         LOG_WARNING(Render_Vulkan, "Draw of {} vertices and {} instances is too large to run as "
@@ -2615,18 +2564,19 @@ void GraphicsPipeline::ConfigureVtg(bool is_indexed) {
         vertex_buffers.push_back(
             guest_buffer(buffer_cache.VertexBufferBinding(stream), misalignments[stream]));
     }
-    words[DrawInfo::VERTEX_COUNT] = vertex_count;
-    words[DrawInfo::INSTANCE_COUNT] = std::max(instance_count, 1U);
-    words[DrawInfo::BASE_VERTEX] =
-        is_indexed ? static_cast<u32>(args.base_vertex) : args.first;
-    words[DrawInfo::BASE_INSTANCE] = args.base_instance;
-    words[DrawInfo::INDEX_SIZE] = index_bytes;
-    words[DrawInfo::INDEX_OFFSET] =
-        index_misalignment + (is_indexed ? args.first * index_bytes : 0);
+    VideoCommon::DescribeVtgDraw(
+        *ir_draw,
+        {
+            .vertex_count = vertex_count,
+            .instance_count = std::max(instance_count, 1U),
+            .base_vertex = is_indexed ? static_cast<u32>(args.base_vertex) : args.first,
+            .base_instance = args.base_instance,
+            .first_index = args.first,
+            .index_bytes = index_bytes,
+            .index_misalignment = index_misalignment,
+        },
+        misalignments, words);
     words[DrawInfo::PRIMITIVE_COUNT] = primitive_count;
-    words[DrawInfo::INDEX_MASK] =
-        index_bytes == 1 ? 0xffU : (index_bytes == 2 ? 0xffffU : 0xffffffffU);
-    DescribeAttributes(*ir_draw, misalignments, words);
     std::memcpy(info_ref.mapped_span.data(), words.data(), sizeof(words));
 
     const std::array<VtgState::Buffer, 4> geometry_buffers{{
@@ -2952,19 +2902,20 @@ void GraphicsPipeline::ConfigureTransformFeedback(bool is_indexed) {
         words[DrawInfo::XFB_OFFSETS + index] = misalignment + target.written;
         target.written += static_cast<u32>(total * stride);
     }
-    words[DrawInfo::VERTEX_COUNT] = vertex_count;
-    words[DrawInfo::INSTANCE_COUNT] = state.instance_count;
-    words[DrawInfo::BASE_VERTEX] =
-        is_indexed ? static_cast<u32>(args.base_vertex) : args.first;
-    words[DrawInfo::BASE_INSTANCE] = args.base_instance;
-    words[DrawInfo::INDEX_SIZE] = index_bytes;
-    words[DrawInfo::INDEX_OFFSET] =
-        index_misalignment + (is_indexed ? args.first * index_bytes : 0);
-    words[DrawInfo::INDEX_MASK] =
-        index_bytes == 1 ? 0xffU : (index_bytes == 2 ? 0xffffU : 0xffffffffU);
+    VideoCommon::DescribeVtgDraw(
+        *ir_draw,
+        {
+            .vertex_count = vertex_count,
+            .instance_count = state.instance_count,
+            .base_vertex = is_indexed ? static_cast<u32>(args.base_vertex) : args.first,
+            .base_instance = args.base_instance,
+            .first_index = args.first,
+            .index_bytes = index_bytes,
+            .index_misalignment = index_misalignment,
+        },
+        misalignments, words);
     words[DrawInfo::XFB_VERTICES] = per_instance;
     words[DrawInfo::XFB_TOTAL] = static_cast<u32>(total);
-    DescribeAttributes(*ir_draw, misalignments, words);
     std::memcpy(info_ref.mapped_span.data(), words.data(), sizeof(words));
 
     if (!build_complete.load(std::memory_order_acquire)) {

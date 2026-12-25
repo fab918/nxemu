@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "yuzu_video_core/buffer_cache/buffer_cache_base.h"
+#include "yuzu_video_core/buffer_cache/readback_shadow.h"
 #include "yuzu_video_core/buffer_cache/uniform_prefetch_ring.h"
 #include "yuzu_video_core/buffer_cache/memory_tracker_base.h"
 #include "yuzu_video_core/buffer_cache/usage_tracker.h"
@@ -25,16 +26,21 @@ namespace Common {
 struct ReadbackCpuReference;
 }
 
-namespace VideoCommon {
-class ReadbackShadowBudget;
-}
-
 namespace Metal {
 
 class Device;
 class Scheduler;
 class BufferCacheRuntime;
-struct ReadbackShadow;
+
+struct ReadbackShadow : VideoCommon::ReadbackShadow<Owned<MTL::Buffer>> {
+    ReadbackShadow(VideoCommon::ReadbackShadowLease lease_, Scheduler& scheduler_,
+                   Owned<MTL::Buffer> buffer_)
+        : VideoCommon::ReadbackShadow<Owned<MTL::Buffer>>{std::move(lease_), std::move(buffer_)},
+          scheduler{scheduler_} {}
+    ~ReadbackShadow();
+
+    Scheduler& scheduler;
+};
 
 class Buffer : public VideoCommon::BufferBase {
 public:
@@ -209,11 +215,8 @@ public:
                               const StagingBufferRef& flags,
                               const VideoCommon::BufferCopy& copy, u64 flag_offset);
     [[nodiscard]] bool HasReadbackReferences() const noexcept {
-        return has_readback_references;
+        return readback_shadows.Any();
     }
-    void InvalidateReadbackReference(Buffer& buffer, u64 offset, u64 size);
-    [[nodiscard]] std::shared_ptr<Common::ReadbackCpuReference> GetReadbackCpuReference(
-        const Buffer& buffer) const;
     [[nodiscard]] MTL::Buffer* WriteTrackBitmap();
     [[nodiscard]] bool CanTrackedReadback(const VideoCommon::BufferCopy& copy,
                                           DAddr device_addr) const;
@@ -533,10 +536,8 @@ private:
     Owned<MTL::ComputePipelineState> readback_delta_pipeline;
     Owned<MTL::ComputePipelineState> tracked_readback_pipeline;
     Owned<MTL::Buffer> write_track_bitmap;
-    std::shared_ptr<VideoCommon::ReadbackShadowBudget> readback_shadow_budget;
+    VideoCommon::ReadbackShadows readback_shadows;
     bool readback_pipelines_attempted{};
-    bool differential_readback_enabled{true};
-    bool has_readback_references{};
 };
 
 struct BufferCacheParams {

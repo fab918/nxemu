@@ -638,10 +638,9 @@ private:
     std::atomic<u32> queued_chunks{0};
     std::atomic<bool> worker_sleeping{false};
     std::atomic<u32> worker_waiters{0};
-    std::vector<std::unique_ptr<CommandChunk>> chunk_reserve;
+    VideoCommon::ChunkReserve<CommandChunk> chunk_reserve;
 
     std::mutex execution_mutex;
-    std::mutex reserve_mutex;
     std::mutex queue_mutex;
     std::condition_variable_any event_cv;
     std::jthread worker_thread;

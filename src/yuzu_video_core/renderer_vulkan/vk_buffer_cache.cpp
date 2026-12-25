@@ -29,9 +29,6 @@
 #include "video_settings.h"
 
 namespace Vulkan {
-struct ReadbackShadow : VideoCommon::ReadbackShadow<vk::Buffer> {
-    using VideoCommon::ReadbackShadow<vk::Buffer>::ReadbackShadow;
-};
 namespace {
 VkBufferCopy MakeBufferCopy(const VideoCommon::BufferCopy& copy) {
     return VkBufferCopy{
@@ -448,14 +445,13 @@ BufferCacheRuntime::BufferCacheRuntime(const Device& device_, MemoryAllocator& m
       memory_allocator{memory_allocator_}, guest_descriptor_queue{guest_descriptor_queue_},
       quad_index_pass(device, scheduler, descriptor_pool, staging_pool,
                       compute_pass_descriptor_queue),
+      readback_shadows{GetDeviceLocalMemory()},
       readback_descriptor_queue{compute_pass_descriptor_queue},
       readback_descriptor_pool{descriptor_pool} {
     // vkCmdBindVertexBuffers2EXT already updates strides with extended dynamic state.
     // Without it, vkCmdSetVertexInputEXT must update strides when they actually change.
     track_vertex_input_strides =
         SupportsDirectVertexInput(device) && !device.IsExtExtendedDynamicStateSupported();
-    readback_shadow_budget =
-        std::make_shared<VideoCommon::ReadbackShadowBudget>(GetDeviceLocalMemory());
     if (device.GetDriverID() != VK_DRIVER_ID_QUALCOMM_PROPRIETARY) {
         // TODO: FixMe: Uint8Pass compute shader does not build on some Qualcomm drivers.
         uint8_pass = std::make_unique<Uint8Pass>(device, scheduler, descriptor_pool, staging_pool,
@@ -494,19 +490,8 @@ void BufferCacheRuntime::ReleasePrefetch(uint64_t position) {
 
 bool BufferCacheRuntime::CanDifferentialReadback(const Buffer& buffer,
                                                 const VideoCommon::BufferCopy& copy) const {
-    return differential_readback_enabled &&
-           VideoCommon::SuitsDifferentialReadback(copy, buffer.SizeBytes()) &&
-           copy.size + device.GetStorageBufferAlignment() <= device.GetMaxStorageBufferRange() &&
-           (buffer.readback_shadow || readback_shadow_budget->Fits(buffer.SizeBytes()));
-}
-
-void BufferCacheRuntime::InvalidateReadbackReference(Buffer& buffer, u64 offset, u64 size) {
-    if (buffer.readback_shadow) buffer.readback_shadow->reference.Invalidate(offset, size);
-}
-
-std::shared_ptr<Common::ReadbackCpuReference>
-BufferCacheRuntime::GetReadbackCpuReference(const Buffer& buffer) const {
-    return buffer.readback_shadow->cpu_reference;
+    return copy.size + device.GetStorageBufferAlignment() <= device.GetMaxStorageBufferRange() &&
+           readback_shadows.CanCompare(buffer, copy);
 }
 
 bool BufferCacheRuntime::DifferentialReadback(Buffer& buffer, const StagingBufferRef& data,
@@ -519,16 +504,11 @@ bool BufferCacheRuntime::DifferentialReadback(Buffer& buffer, const StagingBuffe
             readback_delta_pass = std::make_unique<ReadbackDeltaPass>(
                 device, scheduler, readback_descriptor_pool, readback_descriptor_queue);
         }
-        if (!buffer.readback_shadow) {
-            const u64 bytes = buffer.SizeBytes();
-            std::optional<VideoCommon::ReadbackShadowLease> lease =
-                VideoCommon::ReadbackShadowLease::Take(readback_shadow_budget, bytes);
-            if (!lease) {
-                return false;
-            }
-            buffer.readback_shadow = std::make_shared<ReadbackShadow>(
-                std::move(*lease), CreateBuffer(device, memory_allocator, staging_pool, bytes));
-            has_readback_references = true;
+        if (!readback_shadows.Ensure(buffer, [&](VideoCommon::ReadbackShadowLease lease, u64 bytes) {
+                return std::make_shared<ReadbackShadow>(
+                    std::move(lease), CreateBuffer(device, memory_allocator, staging_pool, bytes));
+            })) {
+            return false;
         }
         Common::ReadbackReference& reference = buffer.readback_shadow->reference;
         const Common::ReadbackReference::Mask valid = reference.ValidMask(copy.src_offset, copy.size);
@@ -540,11 +520,11 @@ bool BufferCacheRuntime::DifferentialReadback(Buffer& buffer, const StagingBuffe
         return true;
     } catch (const vk::Exception& exception) {
         LOG_WARNING(Render_Vulkan, "Differential GPU readback disabled: {}", exception.what());
-        differential_readback_enabled = false;
+        readback_shadows.Disable();
         return false;
     } catch (const std::bad_alloc&) {
         LOG_WARNING(Render_Vulkan, "Differential GPU readback disabled: host reference allocation failed");
-        differential_readback_enabled = false;
+        readback_shadows.Disable();
         return false;
     }
 }

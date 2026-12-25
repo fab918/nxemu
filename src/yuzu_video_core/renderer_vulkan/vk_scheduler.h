@@ -508,9 +508,8 @@ private:
     std::array<VkImageSubresourceRange, 9> renderpass_image_ranges{};
 
     VideoCommon::CommandRing<CommandChunk> work_queue;
-    std::vector<std::unique_ptr<CommandChunk>> chunk_reserve;
+    VideoCommon::ChunkReserve<CommandChunk> chunk_reserve;
     std::mutex execution_mutex;
-    Common::NamedMutex reserve_mutex{"recorder reserve"};
     std::mutex queue_mutex;
     /// WaitWorker waits here for an empty queue
     std::condition_variable_any event_cv;

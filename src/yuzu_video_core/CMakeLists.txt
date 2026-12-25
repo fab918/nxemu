@@ -134,6 +134,7 @@ add_library(video_core STATIC
     cbuf_size_dependencies.h
     cdma_pusher.cpp
     cdma_pusher.h
+    completed_keys.h
     composite_request.h
     capture/gpu_capture.cpp
     capture/gpu_capture.h
@@ -250,6 +251,7 @@ add_library(video_core STATIC
     present.h
     present_sharpening.h
     area_sampling.h
+    program_match.h
     pte_kind.h
     range_map.h
     range_mutex.h
@@ -380,6 +382,10 @@ add_library(video_core STATIC
     shader_environment.h
     snapshot_memory_budget.h
     shader_notify.cpp
+    shader_runtime_state.cpp
+    shader_runtime_state.h
+    stage_translation.cpp
+    stage_translation.h
     shader_notify.h
     shader_resources.h
     smaa_area_tex.h
@@ -436,6 +442,7 @@ add_library(video_core STATIC
     written_buffers.h
     watermark.cpp
     watermark.h
+    vtg_draw.h
     vulkan_common/vulkan_debug_callback.cpp
     vulkan_common/vulkan_debug_callback.h
     vulkan_common/vulkan_device.cpp

@@ -125,6 +125,7 @@ private:
     [[nodiscard]] Tegra::GPU& Gpu() noexcept { return gpu; }
     [[nodiscard]] Tegra::MaxwellDeviceMemoryManager& DeviceMemory() const noexcept { return device_memory; }
     [[nodiscard]] VideoCommon::Coherence::Manager& CoherenceManager() noexcept { return coherence_manager; }
+    [[nodiscard]] VideoCommon::Coherence::ManagerMode CoherenceMode() const noexcept { return coherence_mode; }
     [[nodiscard]] VideoCommon::ResourceLifetimeManager& Lifetime() noexcept { return lifetime_manager; }
     [[nodiscard]] Scheduler& GpuScheduler() noexcept { return scheduler; }
     [[nodiscard]] StagingBufferPool& Staging() noexcept { return staging_pool; }

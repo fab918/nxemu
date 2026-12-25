@@ -441,6 +441,21 @@
     <ClInclude Include="written_buffers.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="completed_keys.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="program_match.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="shader_runtime_state.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="stage_translation.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="vtg_draw.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="cdma_pusher.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -1027,6 +1042,12 @@
     </ClCompile>
     <ClCompile Include="renderer_null\renderer_null.cpp">
       <Filter>Source Files\renderer_null</Filter>
+    </ClCompile>
+    <ClCompile Include="shader_runtime_state.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="stage_translation.cpp">
+      <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="cdma_pusher.cpp">
       <Filter>Source Files</Filter>

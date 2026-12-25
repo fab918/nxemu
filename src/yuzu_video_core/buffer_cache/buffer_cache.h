@@ -16,6 +16,7 @@
 #include "common/scope_exit.h"
 #include "yuzu_common/assert_format.h"
 #include "yuzu_video_core/buffer_cache/buffer_cache_base.h"
+#include "yuzu_video_core/buffer_cache/readback_shadow.h"
 #include "yuzu_video_core/guest_memory.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/rare_readbacks.h"
@@ -343,7 +344,7 @@ void BufferCache<P>::InvalidateReadbackReferences(DAddr device_addr, u64 size) {
     ForEachBufferInRange(device_addr, size, [&](BufferId, Buffer& buffer) {
         const DAddr begin = std::max(device_addr, buffer.CpuAddr());
         const DAddr end = std::min(device_addr + size, buffer.CpuAddr() + buffer.SizeBytes());
-        if (begin < end) runtime.InvalidateReadbackReference(buffer, begin - buffer.CpuAddr(), end - begin);
+        if (begin < end) VideoCommon::InvalidateReadbackReference(buffer, begin - buffer.CpuAddr(), end - begin);
     });
 }
 
@@ -1474,7 +1475,7 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
             differential = runtime.DifferentialReadback(buffer, download_staging,
                                                       *flag_staging, copy, next_flag_offset);
         }
-        if (!differential) runtime.InvalidateReadbackReference(buffer, copy.src_offset, copy.size);
+        if (!differential) VideoCommon::InvalidateReadbackReference(buffer, copy.src_offset, copy.size);
         if (!tracked) {
             // This copy downloads whatever the GPU wrote there
             coherence_manager.SubtractBufferUntrackedGpuWrite(orig_device_addr, copy.size);
@@ -1487,7 +1488,7 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
             next_flag_offset += TrackedPages(orig_device_addr, copy.size) * sizeof(u32);
         } else if (differential) {
             flag_offsets.push_back(next_flag_offset / sizeof(u32));
-            cpu_copies.push_back({runtime.GetReadbackCpuReference(buffer), copy.src_offset});
+            cpu_copies.push_back({buffer.readback_shadow->cpu_reference, copy.src_offset});
             next_flag_offset += Common::DivCeil(copy.size, 65536ULL) * sizeof(u32);
         } else {
             if (flag_staging) flag_offsets.push_back(std::numeric_limits<u64>::max());
@@ -3154,7 +3155,7 @@ void BufferCache<P>::UploadMemory(Buffer& buffer, u64 total_size_bytes,
                                   std::span<BufferCopy> copies) {
     if (runtime.HasReadbackReferences()) {
         for (const BufferCopy& copy : copies) {
-            runtime.InvalidateReadbackReference(buffer, copy.dst_offset, copy.size);
+            VideoCommon::InvalidateReadbackReference(buffer, copy.dst_offset, copy.size);
         }
     }
     MappedUploadMemory(buffer, total_size_bytes, copies);

@@ -17,15 +17,13 @@
 
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/thread_worker.h"
-#include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
 #include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_shader_recompiler/frontend/ir/value.h"
-#include "yuzu_shader_recompiler/frontend/maxwell/control_flow.h"
 #include "yuzu_shader_recompiler/host_translate_info.h"
-#include "yuzu_shader_recompiler/object_pool.h"
 #include "yuzu_shader_recompiler/profile.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/cbuf_size_dependencies.h"
+#include "yuzu_video_core/completed_keys.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/ir/state_changes.h"
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
@@ -37,6 +35,7 @@
 #include "yuzu_video_core/renderer_vulkan/vk_graphics_pipeline.h"
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
 #include "yuzu_video_core/shader_cache.h"
+#include "yuzu_video_core/stage_translation.h"
 #include "yuzu_video_core/pipeline_cache_store.h"
 
 namespace Core {
@@ -104,17 +103,7 @@ using VideoCommon::CbufSizeDependencies;
 using VideoCommon::GraphicsCbufSizeState;
 using VideoCommon::ShaderInfo;
 
-struct ShaderPools {
-    void ReleaseContents() {
-        flow_block.ReleaseContents();
-        block.ReleaseContents();
-        inst.ReleaseContents();
-    }
-
-    Shader::ObjectPool<Shader::IR::Inst> inst{8192};
-    Shader::ObjectPool<Shader::IR::Block> block{32};
-    Shader::ObjectPool<Shader::Maxwell::Flow::Block> flow_block{32};
-};
+using VideoCommon::ShaderPools;
 
 class PipelineCache : public VideoCommon::ShaderCache {
 public:
@@ -349,9 +338,7 @@ private:
     // First pending build of each set of shaders whose constant buffer dependencies are unknown,
     // by its key without constant buffer and texture pool sizes. Translation is what reveals them.
     PendingGraphicsMap pending_unknown_sizes;
-    std::mutex completed_mutex;
-    std::vector<GraphicsPipelineCacheKey> completed_graphics;
-    std::atomic_bool has_completed_graphics{};
+    VideoCommon::CompletedKeys<GraphicsPipelineCacheKey> completed_graphics;
     // Drained explicitly before the progressive inputs and Vulkan objects are released.
     NativePipelineBuildQueue runtime_builds;
     struct ProgressiveWarmup;

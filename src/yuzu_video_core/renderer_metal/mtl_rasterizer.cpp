@@ -95,24 +95,11 @@ RasterizerMetal::RasterizerMetal(Tegra::GPU& gpu, Tegra::MaxwellDeviceMemoryMana
       m_accelerate_dma{m_buffer_cache, m_texture_cache, scheduler} {
     m_query_cache.BindOcclusionState(&m_scheduler, &m_last_occlusion_tick,
                                      &m_pending_occlusion_count, &m_occlusion_needs_fence);
-    MasterSemaphore& master_semaphore = m_scheduler.GetMasterSemaphore();
-    m_lifetime_manager.BindQueueAtomics(
-        VideoCommon::QueueId::Graphics, master_semaphore.CurrentTickPtr(),
-        master_semaphore.KnownGpuTickPtr(), [&master_semaphore]() -> u64 {
-            master_semaphore.Refresh();
-            return master_semaphore.KnownGpuTick();
-        });
-    m_texture_cache.SetLifetimeManager(&m_lifetime_manager);
-    m_buffer_cache.SetLifetimeManager(&m_lifetime_manager);
-    m_texture_cache.SetCoherenceManager(&m_coherence_manager, m_coherence_mode);
-    if (m_coherence_mode != VideoCommon::Coherence::ManagerMode::Off ||
-        m_coherence_manager.DependenciesEnabled()) {
-        m_device_memory.SetCoherenceManager(&m_coherence_manager);
-    }
+    ConnectCaches();
 }
 
 RasterizerMetal::~RasterizerMetal() {
-    m_device_memory.SetCoherenceManager(nullptr);
+    DisconnectCaches();
 }
 
 bool RasterizerMetal::UpdateRenderTargets(bool is_clear, const ClearAspects& aspects,
@@ -859,23 +846,7 @@ void RasterizerMetal::DrawTexture(const VideoCommon::IR::DrawTextureCommand& sta
 
     const bool src_rescaling = m_texture_cache.IsRescaling() && texture.IsRescaled();
     const bool dst_rescaling = m_texture_cache.IsRescaling() && framebuffer->IsRescaled();
-    const auto scale = [](bool rescaling, auto value) {
-        const s32 dim = static_cast<s32>(value);
-        return rescaling ? videoSettings.resolution_info.ScaleUp(dim) : dim;
-    };
-
-    const VideoCommon::Region2D dst_region{
-        VideoCommon::Offset2D{scale(dst_rescaling, state.dst_x0),
-                              scale(dst_rescaling, state.dst_y0)},
-        VideoCommon::Offset2D{scale(dst_rescaling, state.dst_x1),
-                              scale(dst_rescaling, state.dst_y1)},
-    };
-    const VideoCommon::Region2D src_region{
-        VideoCommon::Offset2D{scale(src_rescaling, state.src_x0),
-                              scale(src_rescaling, state.src_y0)},
-        VideoCommon::Offset2D{scale(src_rescaling, state.src_x1),
-                              scale(src_rescaling, state.src_y1)},
-    };
+    const VideoCommon::DrawTextureRegions regions{state, dst_rescaling, src_rescaling};
 
     MTL::Texture* const dst = framebuffer->GetRenderPassState().color[0].texture;
     MTL::Texture* const src = texture.Handle(Shader::TextureType::Color2D) != nullptr
@@ -904,7 +875,7 @@ void RasterizerMetal::DrawTexture(const VideoCommon::IR::DrawTextureCommand& sta
         }
     }
 
-    m_blit_image.BlitColor(dst, src, dst_region, src_region,
+    m_blit_image.BlitColor(dst, src, regions.dst, regions.src,
                            VideoCommon::IR::BlitFilter::Bilinear, scissor, override_sampler);
     if (m_coherence_manager.DependenciesEnabled()) [[unlikely]] {
         m_texture_cache.RecordDrawTextureAccesses(m_scheduler.CurrentTick(), texture);
@@ -2321,24 +2292,7 @@ bool RasterizerMetal::AccelerateConditionalRendering() {
     }
     const GPUVAddr addr = predicate.address;
     const bool uses_b = predicate.mode != VideoCommon::IR::Predicate::Mode::Conditional;
-    if (m_coherence_manager.DependenciesEnabled() && addr != 0) [[unlikely]] {
-        VideoCommon::Coherence::PhysicalDependencyTracker& deps =
-            m_coherence_manager.Dependencies();
-        const u64 bytes = uses_b ? 24 : 8;
-        VideoCommon::Coherence::ScopedDependencyCommand dep_cmd(
-            &deps, VideoCommon::Coherence::CommandDescriptor{
-                       .kind = VideoCommon::Coherence::CommandClass::Query,
-                       .tick = m_scheduler.CurrentTick(),
-                       .mapping_gen = m_coherence_manager.MappingGeneration(),
-                       .gpu_mapping_gen = gpu_memory->MappingGeneration(),
-                   });
-        deps.AddGuestAccess(*gpu_memory, m_device_memory, addr, bytes,
-                            VideoCommon::Coherence::AccessIntent::Read,
-                            VideoCommon::Coherence::AccessStage::Query,
-                            VideoCommon::Coherence::ResourceRef{
-                                .domain = VideoCommon::Coherence::ResourceDomain::Query,
-                            });
-    }
+    RecordPredicateAccess(predicate);
 
     // Retire any occlusion queries whose GPU tick already finished (non-blocking).
     ResolveOcclusionQueries(false);

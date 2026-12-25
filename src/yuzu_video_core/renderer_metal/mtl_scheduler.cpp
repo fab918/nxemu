@@ -180,13 +180,7 @@ Scheduler::~Scheduler() {
 }
 
 void Scheduler::AcquireNewChunk() {
-    std::scoped_lock lock{reserve_mutex};
-    if (chunk_reserve.empty()) {
-        chunk = std::make_unique<CommandChunk>();
-        return;
-    }
-    chunk = std::move(chunk_reserve.back());
-    chunk_reserve.pop_back();
+    chunk = chunk_reserve.Take();
 }
 
 void Scheduler::CreateMetal4Bindings() {
@@ -912,11 +906,7 @@ void Scheduler::WorkerThread(std::stop_token stop_token) {
                 if (has_submit) {
                     AllocateNewCommandBuffer();
                 }
-                std::scoped_lock reserve_lock{reserve_mutex};
-                constexpr size_t MAX_RESERVED_CHUNKS = 64;
-                if (chunk_reserve.size() < MAX_RESERVED_CHUNKS) {
-                    chunk_reserve.emplace_back(std::move(work));
-                }
+                chunk_reserve.Give(std::move(work));
                 continue;
             }
             quick_idles = (quick_idles << 1) | 1U;
@@ -951,11 +941,7 @@ void Scheduler::WorkerThread(std::stop_token stop_token) {
             }
         }
 
-        std::scoped_lock reserve_lock{reserve_mutex};
-        constexpr size_t MAX_RESERVED_CHUNKS = 64;
-        if (chunk_reserve.size() < MAX_RESERVED_CHUNKS) {
-            chunk_reserve.emplace_back(std::move(work));
-        }
+        chunk_reserve.Give(std::move(work));
     }
 
     WorkerEndEncoding();

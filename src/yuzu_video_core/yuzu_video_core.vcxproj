@@ -131,6 +131,11 @@
     <ClInclude Include="flush_region_cache_filter.h" />
     <ClInclude Include="capture.h" />
     <ClInclude Include="cdma_pusher.h" />
+    <ClInclude Include="vtg_draw.h" />
+    <ClInclude Include="shader_runtime_state.h" />
+    <ClInclude Include="stage_translation.h" />
+    <ClInclude Include="program_match.h" />
+    <ClInclude Include="completed_keys.h" />
     <ClInclude Include="written_buffers.h" />
     <ClInclude Include="gpu_ticks.h" />
     <ClInclude Include="shader_resources.h" />
@@ -329,6 +334,8 @@
     <ClCompile Include="android\performance_hint.cpp" />
     <ClCompile Include="buffer_cache\buffer_cache.cpp" />
     <ClCompile Include="cdma_pusher.cpp" />
+    <ClCompile Include="shader_runtime_state.cpp" />
+    <ClCompile Include="stage_translation.cpp" />
     <ClCompile Include="compatible_formats.cpp" />
     <ClCompile Include="capture\gpu_capture.cpp" />
     <ClCompile Include="capture\gpu_capture_state.cpp" />

@@ -17,18 +17,37 @@
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/ir/maxwell_frontend.h"
+#include "yuzu_video_core/ir/transfer_command.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/rasterizer_interface.h"
 #include "yuzu_video_core/recursive_mutex.h"
+#include "yuzu_video_core/texture_cache/types.h"
 #include "nxemu-video/video_settings.h"
 
 namespace VideoCommon {
+
+/// The two regions of a texture draw, in the texels the host gave the images
+struct DrawTextureRegions {
+    DrawTextureRegions(const IR::DrawTextureCommand& command, bool dst_rescaled, bool src_rescaled)
+        : dst{{Scale(command.dst_x0, dst_rescaled), Scale(command.dst_y0, dst_rescaled)},
+              {Scale(command.dst_x1, dst_rescaled), Scale(command.dst_y1, dst_rescaled)}},
+          src{{Scale(command.src_x0, src_rescaled), Scale(command.src_y0, src_rescaled)},
+              {Scale(command.src_x1, src_rescaled), Scale(command.src_y1, src_rescaled)}} {}
+
+    [[nodiscard]] static s32 Scale(f32 value, bool rescaled) {
+        const s32 size = static_cast<s32>(value);
+        return rescaled ? videoSettings.resolution_info.ScaleUp(size) : size;
+    }
+
+    Region2D dst;
+    Region2D src;
+};
 
 /// What the Vulkan and Metal rasterizers do the same way: guest memory against the caches, the
 /// guest's signals, uniform bindings, channels and frames.
 ///
 /// Derived gives its objects: Gpu, DeviceMemory, CoherenceManager, Lifetime, GpuScheduler, Staging,
-/// Buffers, Textures, Pipelines, Fences and DmaEngine. It also says how the host counts queries:
+/// Buffers, Textures, Pipelines, Fences, DmaEngine and CoherenceMode. It also says how the host counts queries:
 /// - FlushQueryResults waits for the results of a range and writes them to guest memory
 /// - HasUnwrittenQueryResults tells if there are any
 /// - DropQueryResults forgets those the GPU engines have overwritten
@@ -531,6 +550,56 @@ protected:
     const IR::DrawBlocks* ir_draw{};
     u32 frame_draws{};
     u32 frame_skipped_draws{};
+
+    /// Ties the caches to the ticks of the GPU and to the coherence manager. For the end of the
+    /// constructor of Derived, once its objects exist.
+    void ConnectCaches() {
+        auto& ticks = Self().GpuScheduler().GetMasterSemaphore();
+        Self().Lifetime().BindQueueAtomics(QueueId::Graphics, ticks.CurrentTickPtr(),
+                                           ticks.KnownGpuTickPtr(), [&ticks]() -> u64 {
+                                               ticks.Refresh();
+                                               return ticks.KnownGpuTick();
+                                           });
+        Self().Textures().SetLifetimeManager(&Self().Lifetime());
+        Self().Buffers().SetLifetimeManager(&Self().Lifetime());
+        Self().Textures().SetCoherenceManager(&Self().CoherenceManager(), Self().CoherenceMode());
+        if (Self().CoherenceMode() != Coherence::ManagerMode::Off ||
+            Self().CoherenceManager().DependenciesEnabled()) {
+            Self().DeviceMemory().SetCoherenceManager(&Self().CoherenceManager());
+        }
+    }
+
+    /// Undoes it, for the start of the destructor of Derived, while the caches and the scheduler are
+    /// all still there. The fence worker uses them until it joins.
+    void DisconnectCaches() {
+        Self().DeviceMemory().SetCoherenceManager(nullptr);
+        if (Self().CoherenceMode() != Coherence::ManagerMode::Off) {
+            Self().CoherenceManager().OnFrame(1);
+        }
+        Self().Textures().DrainGCReadbacks();
+    }
+
+    /// Tells the access order tracker, when it runs, that the host reads the predicate of a draw
+    void RecordPredicateAccess(const IR::Predicate& predicate) {
+        Coherence::Manager& manager = Self().CoherenceManager();
+        if (!manager.DependenciesEnabled() || !predicate.ReadsMemory() || predicate.address == 0)
+            [[likely]] {
+            return;
+        }
+        Coherence::PhysicalDependencyTracker& deps = manager.Dependencies();
+        const u64 bytes = predicate.mode != IR::Predicate::Mode::Conditional ? 24 : 8;
+        Coherence::ScopedDependencyCommand dep_cmd(
+            &deps, Coherence::CommandDescriptor{
+                       .kind = Coherence::CommandClass::Query,
+                       .tick = Self().GpuScheduler().CurrentTick(),
+                       .mapping_gen = manager.MappingGeneration(),
+                       .gpu_mapping_gen = gpu_memory->MappingGeneration(),
+                   });
+        deps.AddGuestAccess(
+            *gpu_memory, Self().DeviceMemory(), predicate.address, bytes,
+            Coherence::AccessIntent::Read, Coherence::AccessStage::Query,
+            Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Query});
+    }
 
 private:
     [[nodiscard]] Derived& Self() noexcept {

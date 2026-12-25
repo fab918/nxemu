@@ -5,6 +5,7 @@
 
 #include <functional>
 #include "yuzu_video_core/buffer_cache/buffer_cache_base.h"
+#include "yuzu_video_core/buffer_cache/readback_shadow.h"
 #include "yuzu_video_core/buffer_cache/uniform_prefetch_ring.h"
 #include "yuzu_video_core/buffer_cache/memory_tracker_base.h"
 #include "yuzu_video_core/buffer_cache/usage_tracker.h"
@@ -22,10 +23,6 @@ namespace Common {
 struct ReadbackCpuReference;
 }
 
-namespace VideoCommon {
-class ReadbackShadowBudget;
-}
-
 namespace Vulkan {
 class Device;
 class DescriptorPool;
@@ -33,7 +30,7 @@ class Scheduler;
 struct HostVertexBinding;
 
 class BufferCacheRuntime;
-struct ReadbackShadow;
+using ReadbackShadow = VideoCommon::ReadbackShadow<vk::Buffer>;
 
 class Buffer : public VideoCommon::BufferBase {
     friend class BufferCacheRuntime;
@@ -70,6 +67,8 @@ public:
         return *buffer;
     }
 
+    std::shared_ptr<ReadbackShadow> readback_shadow;
+
 private:
     struct BufferView {
         u32 offset;
@@ -99,7 +98,6 @@ private:
     size_t view_sweep_size{MIN_VIEW_SWEEP};
     VideoCommon::UsageTracker tracker;
     bool is_null{};
-    std::shared_ptr<ReadbackShadow> readback_shadow;
 };
 
 class QuadArrayIndexBuffer;
@@ -194,9 +192,7 @@ public:
     bool DifferentialReadback(Buffer& buffer, const StagingBufferRef& data,
                               const StagingBufferRef& flags, const VideoCommon::BufferCopy& copy,
                               u64 flag_offset);
-    bool HasReadbackReferences() const noexcept { return has_readback_references; }
-    void InvalidateReadbackReference(Buffer& buffer, u64 offset, u64 size);
-    std::shared_ptr<Common::ReadbackCpuReference> GetReadbackCpuReference(const Buffer& buffer) const;
+    bool HasReadbackReferences() const noexcept { return readback_shadows.Any(); }
 
     /// Bitmap of the device pages written by compute shaders that track their stores
     VkBuffer WriteTrackBitmap();
@@ -404,11 +400,9 @@ private:
     std::unique_ptr<ReadbackDeltaPass> readback_delta_pass;
     std::unique_ptr<TrackedReadbackPass> tracked_readback_pass;
     vk::Buffer write_track_bitmap;
-    std::shared_ptr<VideoCommon::ReadbackShadowBudget> readback_shadow_budget;
+    VideoCommon::ReadbackShadows readback_shadows;
     ComputePassDescriptorQueue& readback_descriptor_queue;
     DescriptorPool& readback_descriptor_pool;
-    bool differential_readback_enabled{true};
-    bool has_readback_references{};
 };
 
 struct BufferCacheParams {

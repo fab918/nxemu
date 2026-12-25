@@ -25,6 +25,7 @@
 #include "yuzu_video_core/renderer_metal/mtl_rasterizer.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
 #include "yuzu_video_core/transform_feedback.h"
+#include "yuzu_video_core/vtg_draw.h"
 
 namespace Metal {
 
@@ -32,17 +33,13 @@ bool RasterizerMetal::PrepareVtgDispatch(const VtgEmulation& vtg, VtgStageBindin
                                          VtgArguments& arguments) {
     using Shader::VTG_LOCAL_SIZE;
     namespace DrawInfo = Shader::VtgDrawInfo;
-    static constexpr u32 MAX_INVOCATIONS = 1U << 20;
-    static constexpr u64 MAX_SCRATCH_SIZE = 256ULL << 20;
-
     const u32 verts_per_prim = vtg.geometry_bindings.vertices_per_primitive;
     const u32 indices_per_prim = vtg.geometry_bindings.indices_per_primitive;
-    const auto scratch_fits = [&](u64 vertices, u64 primitives) {
-        return vertices <= MAX_INVOCATIONS && primitives <= MAX_INVOCATIONS &&
-               (vertices * vtg.vertex_stride +
-                primitives * (u64{verts_per_prim} * vtg.geometry_stride + indices_per_prim)) *
-                       sizeof(u32) <=
-                   MAX_SCRATCH_SIZE;
+    const VideoCommon::VtgScratch scratch{
+        .vertex_stride = vtg.vertex_stride,
+        .geometry_stride = vtg.geometry_stride,
+        .vertices_per_primitive = verts_per_prim,
+        .indices_per_primitive = indices_per_prim,
     };
 
     u32 vertex_count = 0;
@@ -63,14 +60,8 @@ bool RasterizerMetal::PrepareVtgDispatch(const VtgEmulation& vtg, VtgStageBindin
             u32* const words = static_cast<u32*>(vtg.feedback_buffer->contents());
             requested = std::atomic_ref<u32>(words[0]).load(std::memory_order_relaxed);
         }
-        const u64 largest = (std::max<u64>)(vtg.largest_draw, requested);
-        vtg.indirect_capacity = static_cast<u32>(
-            (std::min<u64>)((std::max<u64>)(vtg.indirect_capacity, 2 * std::bit_ceil(largest)),
-                            MAX_INVOCATIONS));
-        while (vtg.indirect_capacity > VTG_LOCAL_SIZE &&
-               !scratch_fits(vtg.indirect_capacity, vtg.indirect_capacity)) {
-            vtg.indirect_capacity /= 2;
-        }
+        vtg.indirect_capacity = scratch.IndirectCapacity(
+            vtg.indirect_capacity, (std::max<u64>)(vtg.largest_draw, requested));
         bindings.indirect_capacity = vtg.indirect_capacity;
         total_vertices = vtg.indirect_capacity;
         total_primitives = vtg.indirect_capacity;
@@ -97,7 +88,7 @@ bool RasterizerMetal::PrepareVtgDispatch(const VtgEmulation& vtg, VtgStageBindin
         }
     }
 
-    const bool fits = scratch_fits(total_vertices, total_primitives);
+    const bool fits = scratch.Fits(total_vertices, total_primitives);
     if (!fits) {
         LOG_WARNING(Render_Metal,
                     "VTG draw of {} vertices and {} instances is too large to run as compute",
@@ -166,37 +157,20 @@ bool RasterizerMetal::PrepareVtgDispatch(const VtgEmulation& vtg, VtgStageBindin
         }
     }
 
-    std::array<u32, DrawInfo::NUM_WORDS> words{};
-    const u32 index_bytes = bindings.index_bytes;
-    words[DrawInfo::VERTEX_COUNT] = vertex_count;
-    words[DrawInfo::INSTANCE_COUNT] = std::max(instance_count, 1U);
-    words[DrawInfo::BASE_VERTEX] = bindings.base_vertex;
-    words[DrawInfo::BASE_INSTANCE] = bindings.base_instance;
-    words[DrawInfo::INDEX_SIZE] = index_bytes;
-    words[DrawInfo::INDEX_OFFSET] =
-        index_misalignment + (bindings.is_indexed ? bindings.first_index * index_bytes : 0);
+    VideoCommon::VtgDrawWords words{};
+    VideoCommon::DescribeVtgDraw(
+        *ir_draw,
+        {
+            .vertex_count = vertex_count,
+            .instance_count = std::max(instance_count, 1U),
+            .base_vertex = static_cast<u32>(bindings.base_vertex),
+            .base_instance = bindings.base_instance,
+            .first_index = bindings.first_index,
+            .index_bytes = bindings.is_indexed ? bindings.index_bytes : 0,
+            .index_misalignment = index_misalignment,
+        },
+        misalignments, words);
     words[DrawInfo::PRIMITIVE_COUNT] = primitive_count;
-    words[DrawInfo::INDEX_MASK] =
-        index_bytes == 1 ? 0xffU : (index_bytes == 2 ? 0xffffU : 0xffffffffU);
-    for (size_t index = 0; index < DrawInfo::NUM_ATTRIBUTES; ++index) {
-        const IR::VertexInputBlock::Attribute& attribute = ir_draw->vertex_input->attributes[index];
-        u32* const attribute_words =
-            &words[DrawInfo::ATTRIBUTES + index * DrawInfo::ATTRIBUTE_WORDS];
-        if (attribute.enable == 0) {
-            attribute_words[DrawInfo::ATTRIBUTE_OFFSET] = 0;
-            attribute_words[DrawInfo::ATTRIBUTE_STRIDE] = 0;
-            attribute_words[DrawInfo::ATTRIBUTE_INSTANCED] = 0;
-            attribute_words[DrawInfo::ATTRIBUTE_DIVISOR] = 0;
-        } else {
-            const u32 stream = attribute.buffer;
-            const u32 divisor = ir_draw->vertex_input->divisors[stream];
-            attribute_words[DrawInfo::ATTRIBUTE_OFFSET] = misalignments[stream] + attribute.offset;
-            attribute_words[DrawInfo::ATTRIBUTE_STRIDE] =
-                ir_draw->vertex_buffers->buffers[stream].stride;
-            attribute_words[DrawInfo::ATTRIBUTE_INSTANCED] = divisor != 0 ? 1 : 0;
-            attribute_words[DrawInfo::ATTRIBUTE_DIVISOR] = divisor;
-        }
-    }
     std::memcpy(info_ref.mapped_span.data(), words.data(), sizeof(words));
     MemoryAllocator::FlushRange(info_ref.buffer, info_ref.offset, sizeof(words));
 

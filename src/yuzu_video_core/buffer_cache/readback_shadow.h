@@ -88,6 +88,14 @@ struct ReadbackShadow {
     std::shared_ptr<Common::ReadbackCpuReference> cpu_reference;
 };
 
+/// The range changes without a readback: the next one brings it back whole
+template <typename Buffer>
+void InvalidateReadbackReference(Buffer& buffer, uint64_t offset, uint64_t size) {
+    if (buffer.readback_shadow) {
+        buffer.readback_shadow->reference.Invalidate(offset, size);
+    }
+}
+
 /// Readback shaders copy whole words.
 [[nodiscard]] constexpr bool IsWordCopy(const IR::BufferCopy& copy) noexcept {
     return ((copy.src_offset | copy.dst_offset | copy.size) & 3) == 0;
@@ -101,5 +109,49 @@ struct ReadbackShadow {
            copy.size <= Common::ReadbackReference::MaxCopySize && IsWordCopy(copy) &&
            buffer_size <= (uint64_t{128} << 20);
 }
+
+/// The shadows that the buffers of a runtime keep, within the budget of the device
+class ReadbackShadows {
+public:
+    explicit ReadbackShadows(uint64_t device_local_memory)
+        : budget{std::make_shared<ReadbackShadowBudget>(device_local_memory)} {}
+
+    /// Readbacks go back to whole copies for good, after the host failed one
+    void Disable() noexcept {
+        enabled = false;
+    }
+
+    /// True once a buffer has a shadow
+    [[nodiscard]] bool Any() const noexcept {
+        return any;
+    }
+
+    template <typename Buffer>
+    [[nodiscard]] bool CanCompare(const Buffer& buffer, const IR::BufferCopy& copy) const {
+        return enabled && SuitsDifferentialReadback(copy, buffer.SizeBytes()) &&
+               (buffer.readback_shadow || budget->Fits(buffer.SizeBytes()));
+    }
+
+    /// Gives the buffer a shadow if it has none. create(lease, bytes) makes it, or returns null.
+    template <typename Buffer, typename Create>
+    [[nodiscard]] bool Ensure(Buffer& buffer, Create&& create) {
+        if (buffer.readback_shadow) {
+            return true;
+        }
+        const uint64_t bytes = buffer.SizeBytes();
+        std::optional<ReadbackShadowLease> lease = ReadbackShadowLease::Take(budget, bytes);
+        if (!lease) {
+            return false;
+        }
+        buffer.readback_shadow = create(std::move(*lease), bytes);
+        any |= buffer.readback_shadow != nullptr;
+        return buffer.readback_shadow != nullptr;
+    }
+
+private:
+    std::shared_ptr<ReadbackShadowBudget> budget;
+    bool enabled{true};
+    bool any{};
+};
 
 } // namespace VideoCommon
