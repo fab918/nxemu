@@ -108,6 +108,8 @@ void RasterizerMetal::ConfigureGraphicsResources(
 
     const u64 current_tick = m_scheduler.CurrentTick();
     VideoCommon::Bindings::Stamp published_now{};
+    // Before the draw marks what it writes
+    const u64 pre_content_version = m_buffer_cache.ContentVersion();
     VideoCommon::Bindings::Changes published_changes{};
     bool reused_published_textures = false;
     if (can_use_published) {
@@ -489,6 +491,12 @@ void RasterizerMetal::ConfigureGraphicsResources(
         pub.stamp.buffer_content = m_buffer_cache.ContentSignal();
         VideoCommon::Bindings::TakeWatchedUniforms(pub.uniforms, pipeline.WatchedSlots(), *maxwell3d,
                                                    pub.stamp.mapping, m_buffer_cache);
+        if (pub.stamp.buffer_content != published_now.buffer_content &&
+            VideoCommon::Bindings::ExpireWrittenEphemeralUniforms(
+                pub.uniforms, pipeline.WatchedSlots(), m_buffer_cache, pre_content_version,
+                reused_published_textures ? u64{0} : ~u64{0})) [[unlikely]] {
+            pub.stamp.buffer_content = published_now.buffer_content;
+        }
         if (!reused_published_textures) {
             pub.views.assign(views.begin(), views.end());
             pub.samplers.assign(samplers.begin(), samplers.end());
