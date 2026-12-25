@@ -101,29 +101,14 @@ TextureCache<P>::TextureCache(Runtime & runtime_, Tegra::MaxwellDeviceMemoryMana
 
     if constexpr (HAS_DEVICE_MEMORY_INFO)
     {
-        const s64 device_local_memory = static_cast<s64>(runtime.GetDeviceLocalMemory());
-        const s64 min_spacing_expected = device_local_memory - 1_GiB;
-        const s64 min_spacing_critical = device_local_memory - 512_MiB;
-        const s64 mem_threshold = std::min(device_local_memory, TARGET_THRESHOLD);
-        const s64 min_vacancy_expected = (6 * mem_threshold) / 10;
-        const s64 min_vacancy_critical = (2 * mem_threshold) / 10;
-        expected_memory = static_cast<u64>(
-            std::max(std::min(device_local_memory - min_vacancy_expected, min_spacing_expected),
-                     DEFAULT_EXPECTED_MEMORY));
-        critical_memory = static_cast<u64>(
-            std::max(std::min(device_local_memory - min_vacancy_critical, min_spacing_critical),
-                     DEFAULT_CRITICAL_MEMORY));
-        minimum_memory = static_cast<u64>((device_local_memory - mem_threshold) / 2);
-        // Leave an additional safety margin before the usable memory budget is exhausted.
-        emergency_memory = std::max(critical_memory, static_cast<u64>(
-            std::max<s64>(device_local_memory - 256_MiB, 0)));
+        memory_levels = MemoryBudget::From(runtime.GetDeviceLocalMemory(), MEMORY_FLOOR);
     }
     else
     {
-        expected_memory = DEFAULT_EXPECTED_MEMORY + 512_MiB;
-        critical_memory = DEFAULT_CRITICAL_MEMORY + 1_GiB;
-        minimum_memory = 0;
-        emergency_memory = critical_memory;
+        memory_levels.minimum = 0;
+        memory_levels.expected = MEMORY_FLOOR.expected + 512_MiB;
+        memory_levels.critical = MEMORY_FLOOR.critical + 1_GiB;
+        memory_levels.emergency = memory_levels.critical;
     }
 }
 
@@ -369,8 +354,8 @@ void TextureCache<P>::RunGarbageCollector()
     size_t cheap_overlap_budget = 0;
 
     const auto Configure = [&](bool allow_aggressive) {
-        high_priority_mode = total_used_memory >= expected_memory;
-        aggressive_mode = allow_aggressive && total_used_memory >= critical_memory;
+        high_priority_mode = total_used_memory >= memory_levels.expected;
+        aggressive_mode = allow_aggressive && total_used_memory >= memory_levels.critical;
         // Keep normal-pressure eviction lazy enough (300 frames, ~3-5s) that
         // dynamic-resolution titles (e.g. Fast RMX) do not thrash their active
         // resolution set every 0.5s with delete/re-create/unswizzle/residency churn.
@@ -384,7 +369,7 @@ void TextureCache<P>::RunGarbageCollector()
         cheap_overlap_budget = aggressive_mode ? 128 : 64;
     };
     const bool retain_costly = runtime.CanReportMemoryUsage() &&
-                               total_used_memory < emergency_memory;
+                               total_used_memory < memory_levels.emergency;
     const auto Cleanup = [this, &num_iterations, &max_visits, &cheap_overlap_budget,
                           &high_priority_mode, &aggressive_mode, retain_costly](ImageId image_id) {
         if ((num_iterations == 0 && cheap_overlap_budget == 0) || max_visits == 0)
@@ -513,7 +498,7 @@ void TextureCache<P>::RunGarbageCollector()
         }
         UnregisterImage(image_id);
         DeleteImage(image_id, image.scale_tick > frame_tick + 5, &gc_removed_views, true);
-        if (total_used_memory < critical_memory)
+        if (total_used_memory < memory_levels.critical)
         {
             if (aggressive_mode)
             {
@@ -522,7 +507,7 @@ void TextureCache<P>::RunGarbageCollector()
                 aggressive_mode = false;
                 return false;
             }
-            if (high_priority_mode && total_used_memory < expected_memory)
+            if (high_priority_mode && total_used_memory < memory_levels.expected)
             {
                 num_iterations >>= 1;
                 high_priority_mode = false;
@@ -539,7 +524,7 @@ void TextureCache<P>::RunGarbageCollector()
     }
 
     // If pressure is still too high, prune aggressively.
-    if (total_used_memory >= critical_memory)
+    if (total_used_memory >= memory_levels.critical)
     {
         Configure(true);
         if (frame_tick > ticks_to_destroy)
@@ -574,7 +559,7 @@ void TextureCache<P>::TickFrame()
     view_content_signal.Raise();
     ++runtime_table_epoch;
     // Reclaim GPU-completed retired resources before checking GC pressure.
-    const bool near_memory_limit = total_used_memory > minimum_memory;
+    const bool near_memory_limit = total_used_memory > memory_levels.minimum;
     sentenced_framebuffers.Tick(near_memory_limit);
     sentenced_image_view.Tick(false);
     sentenced_images.Tick(false);
@@ -590,7 +575,7 @@ void TextureCache<P>::TickFrame()
         dimensions_memory = runtime.DimensionsMemoryUsage();
         total_used_memory += dimensions_memory;
     }
-    if (total_used_memory > minimum_memory)
+    if (total_used_memory > memory_levels.minimum)
     {
         RunGarbageCollector();
     }

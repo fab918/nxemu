@@ -59,24 +59,12 @@ BufferCache<P>::BufferCache(Tegra::MaxwellDeviceMemoryManager& device_memory_, R
         device_memory.EnableInPlaceReads();
     }
 
-    if (!runtime.CanReportMemoryUsage()) {
-        minimum_memory = DEFAULT_EXPECTED_MEMORY;
-        critical_memory = DEFAULT_CRITICAL_MEMORY;
-        return;
+    if (runtime.CanReportMemoryUsage()) {
+        memory_levels = MemoryBudget::From(runtime.GetDeviceLocalMemory(), MEMORY_FLOOR);
+    } else {
+        memory_levels.expected = MEMORY_FLOOR.expected;
+        memory_levels.critical = MEMORY_FLOOR.critical;
     }
-
-    const s64 device_local_memory = static_cast<s64>(runtime.GetDeviceLocalMemory());
-    const s64 min_spacing_expected = device_local_memory - 1_GiB;
-    const s64 min_spacing_critical = device_local_memory - 512_MiB;
-    const s64 mem_threshold = std::min(device_local_memory, TARGET_THRESHOLD);
-    const s64 min_vacancy_expected = (6 * mem_threshold) / 10;
-    const s64 min_vacancy_critical = (2 * mem_threshold) / 10;
-    minimum_memory = static_cast<u64>(
-        std::max(std::min(device_local_memory - min_vacancy_expected, min_spacing_expected),
-                 DEFAULT_EXPECTED_MEMORY));
-    critical_memory = static_cast<u64>(
-        std::max(std::min(device_local_memory - min_vacancy_critical, min_spacing_critical),
-                 DEFAULT_CRITICAL_MEMORY));
 }
 
 template <class P>
@@ -86,7 +74,7 @@ BufferCache<P>::~BufferCache() {
 
 template <class P>
 void BufferCache<P>::RunGarbageCollector() {
-    const bool aggressive_gc = total_used_memory >= critical_memory;
+    const bool aggressive_gc = total_used_memory >= memory_levels.critical;
     const u64 ticks_to_destroy = aggressive_gc ? 60 : 120;
     int num_iterations = aggressive_gc ? 64 : 32;
     const auto clean_up = [this, &num_iterations](BufferId buffer_id) {
@@ -136,14 +124,14 @@ void BufferCache<P>::TickFrame() {
     channel_state->uniform_buffer_skip_cache_size = skip_preferred ? DEFAULT_SKIP_CACHE_SIZE : 0;
 
     // Reclaim GPU-completed retired buffers before checking GC pressure so dead VRAM is freed first.
-    const bool near_memory_limit = total_used_memory >= minimum_memory;
+    const bool near_memory_limit = total_used_memory >= memory_levels.expected;
     delayed_destruction_ring.Tick(near_memory_limit);
 
     // If we can obtain the memory info, use it instead of the estimate.
     if (runtime.CanReportMemoryUsage()) {
         total_used_memory = runtime.GetDeviceMemoryUsage();
     }
-    if (total_used_memory >= minimum_memory) {
+    if (total_used_memory >= memory_levels.expected) {
         RunGarbageCollector();
     }
     ++frame_tick;

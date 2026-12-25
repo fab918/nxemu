@@ -34,6 +34,7 @@
 #include "yuzu_shader_recompiler/frontend/maxwell/translate_program.h"
 #include "yuzu_shader_recompiler/ir_opt/passes.h"
 #include "yuzu_shader_recompiler/program_header.h"
+#include "yuzu_video_core/memory_budget.h"
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/memory_manager.h"
@@ -638,7 +639,7 @@ private:
         // Without VK_EXT_memory_budget the usage is unknown: never wait.
         if (device.CanReportMemoryUsage()) {
             policy.under_pressure = [&device] {
-                return SpeculativeBuildsUnderPressure(device.GetDeviceMemoryUsage(), device.GetDeviceLocalMemory());
+                return VideoCommon::MemoryBudget::HoldsBackSpeculation(device.GetDeviceMemoryUsage(), device.GetDeviceLocalMemory());
             };
         }
         return policy;

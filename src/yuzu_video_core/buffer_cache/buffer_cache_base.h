@@ -21,6 +21,7 @@
 #include "common/div_ceil.h"
 #include "common/literals.h"
 #include "yuzu_video_core/lru_cache.h"
+#include "yuzu_video_core/memory_budget.h"
 #include "common/range_sets.h"
 #include "yuzu_video_core/buffer_cache/readback_reference.h"
 #include "yuzu_video_core/recursive_mutex.h"
@@ -230,9 +231,7 @@ class BufferCache : public VideoCommon::ChannelSetupCaches<BufferCacheChannelInf
         return (device_addr % page_size + size + page_size - 1) / page_size;
     }
 
-    static constexpr s64 DEFAULT_EXPECTED_MEMORY = 512_MiB;
-    static constexpr s64 DEFAULT_CRITICAL_MEMORY = 1_GiB;
-    static constexpr s64 TARGET_THRESHOLD = 4_GiB;
+    static constexpr MemoryBudget::Floor MEMORY_FLOOR{.expected = 512_MiB, .critical = 1_GiB};
 
     static constexpr bool DISABLE_DOWNLOADS = true;
 
@@ -1285,8 +1284,7 @@ private:
     /// Buffers created since the last TickFrame; ResolveOverlaps does not cut these
     std::vector<BufferId> frame_created_buffers;
     u64 total_used_memory = 0;
-    u64 minimum_memory = 0;
-    u64 critical_memory = 0;
+    MemoryBudget memory_levels{};
     BufferId inline_buffer_id;
 
     struct FindMemo {

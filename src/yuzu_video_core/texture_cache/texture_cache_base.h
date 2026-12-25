@@ -22,6 +22,7 @@
 #include "yuzu_video_core/texture_cache/hash.h"
 #include "common/literals.h"
 #include "yuzu_video_core/lru_cache.h"
+#include "yuzu_video_core/memory_budget.h"
 #include "common/polyfill_ranges.h"
 #include "common/range_sets.h"
 #include "yuzu_video_core/recursive_mutex.h"
@@ -141,9 +142,7 @@ class TextureCache : public VideoCommon::ChannelSetupCaches<TextureCacheChannelI
 
     static constexpr size_t UNSET_CHANNEL{std::numeric_limits<size_t>::max()};
 
-    static constexpr s64 TARGET_THRESHOLD = 4_GiB;
-    static constexpr s64 DEFAULT_EXPECTED_MEMORY = 1_GiB + 125_MiB;
-    static constexpr s64 DEFAULT_CRITICAL_MEMORY = 1_GiB + 625_MiB;
+    static constexpr MemoryBudget::Floor MEMORY_FLOOR{.expected = 1_GiB + 125_MiB, .critical = 1_GiB + 625_MiB};
     static constexpr size_t GC_EMERGENCY_COUNTS = 2;
     static constexpr u64 COSTLY_KEEP_TICKS = 300;
 
@@ -1068,10 +1067,7 @@ private:
     u32 current_visit_pass = 0;
     u64 total_used_memory = 0;
     u64 dimensions_memory = 0;
-    u64 minimum_memory;
-    u64 expected_memory;
-    u64 critical_memory;
-    u64 emergency_memory;
+    MemoryBudget memory_levels;
 
     bool PublishObservedReadback(const ImageBase& image, std::span<const BufferImageCopy> copies,
                                  std::span<const u8> memory, u64 observation_serial,
