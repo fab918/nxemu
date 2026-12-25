@@ -23,14 +23,14 @@
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_shader_recompiler/vtg_as_compute.h"
-#include "yuzu_video_core/bindings/draw_bindings.h"
+#include "yuzu_video_core/descriptor_lookup.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
-#include "yuzu_video_core/renderer_vulkan/descriptor_lookup.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/pointer_windows.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
+#include "yuzu_video_core/shader_resources.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
 namespace VideoCore {
@@ -38,6 +38,10 @@ class ShaderNotify;
 }
 
 namespace Vulkan {
+
+using VideoCommon::CompactStageInfo;
+using VideoCommon::DescriptorCbufReader;
+using VideoCommon::DrawDescriptorCache;
 
 struct GraphicsPipelineCacheKey {
     std::array<u64, 6> unique_hashes;
@@ -95,7 +99,6 @@ class BindlessHeap;
 class Device;
 class PipelineStatistics;
 class RenderPassCache;
-class RescalingPushConstant;
 class RenderAreaPushConstant;
 class Scheduler;
 
@@ -328,7 +331,7 @@ private:
     void RequestRenderPass();
 
     void UpdateRuntimeTextureTable(const VideoCommon::RuntimeTextureTable& table);
-    void ConfigureDraw(const RescalingPushConstant& rescaling,
+    void ConfigureDraw(const VideoCommon::Bindings::RescalingMasks& rescaling,
                        const RenderAreaPushConstant& render_are);
 
     enum class TextureRefresh { Same, Changed, Failed };
@@ -593,9 +596,9 @@ private:
     std::array<u32, NUM_STAGES> handle_cbuf_masks{};
 
     // Pixel local texture reads of the fragment stage in selector order, and their views
-    boost::container::static_vector<Shader::PixelLocalRead, Shader::MAX_PIXEL_LOCAL_READS>
-        attachment_read_kinds;
-    std::array<size_t, Shader::MAX_PIXEL_LOCAL_READS> attachment_read_views{};
+    boost::container::static_vector<VideoCommon::Bindings::AttachmentRead,
+                                    Shader::MAX_PIXEL_LOCAL_READS>
+        attachment_read_slots;
     u32 attachment_reads{Shader::Backend::SPIRV::NO_ATTACHMENT_READS};
 
     vk::DescriptorSetLayout descriptor_set_layout;

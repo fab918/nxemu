@@ -181,7 +181,7 @@ struct IndexBufferBinding {
 [[nodiscard]] MTL::PrimitiveType ConvertedPrimitive(
     Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology);
 
-class BufferCacheRuntime {
+class BufferCacheRuntime : public VideoCommon::HostRuntimeCore<HostRuntimeTraits> {
     friend Buffer;
 
     using PrimitiveTopology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
@@ -190,7 +190,6 @@ class BufferCacheRuntime {
 public:
     // Hooks of NxEmu's buffer cache, including GPU-side differential (64 KiB block delta)
     // and compute-shader tracked (4 KiB page bitmap) readbacks.
-    void MarkHostWrite(const Buffer& buffer);
     /// Updating constants a pass already read would end the render pass for an
     /// ordered upload, so a snapshot is streamed instead, as on MoltenVK.
     [[nodiscard]] bool ShouldStreamUniformBuffer(const Buffer& buffer, u32 offset,
@@ -236,27 +235,13 @@ public:
 
     void TickFrame(Common::SlotVector<Buffer>& slot_buffers) noexcept;
 
-    [[nodiscard]] u64 CurrentTick() const noexcept;
     [[nodiscard]] u64 KnownGpuTick() const noexcept;
-    void Wait(u64 buffer_tick);
-
-    [[nodiscard]] bool IsFree(u64 tick) const;
-    void Finish();
-
     [[nodiscard]] u64 GetDeviceLocalMemory() const;
     [[nodiscard]] u64 GetDeviceMemoryUsage() const;
     [[nodiscard]] bool CanReportMemoryUsage() const;
 
     [[nodiscard]] u32 GetUniformBufferAlignment() const;
     [[nodiscard]] u32 GetStorageBufferAlignment() const;
-
-    [[nodiscard]] StagingBufferRef UploadStagingBuffer(size_t size);
-    [[nodiscard]] StagingBufferRef DownloadStagingBuffer(size_t size, bool deferred = false);
-
-    [[nodiscard]] bool CanReorderUpload(const Buffer& buffer,
-                                        std::span<const VideoCommon::BufferCopy> copies);
-
-    void FreeDeferredStagingBuffer(StagingBufferRef& ref);
 
     /// Both barrier hooks are empty on purpose, see the note in the .cpp.
     void PreCopyBarrier();
@@ -493,8 +478,6 @@ private:
 
     const Device& device;
     MemoryAllocator& memory_allocator;
-    Scheduler& scheduler;
-    StagingBufferPool& staging_pool;
 
     Owned<MTL::Buffer> null_buffer;
     u64 null_buffer_addr{};

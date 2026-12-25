@@ -26,7 +26,6 @@
 #include "yuzu_video_core/renderer_metal/mtl_rasterizer.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
 #include "yuzu_video_core/renderer_metal/mtl_shader_bindings.h"
-#include "yuzu_video_core/renderer_vulkan/descriptor_lookup.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/samples_helper.h"
 #include "yuzu_video_core/textures/texture.h"
@@ -36,17 +35,14 @@ namespace Metal {
 using Tegra::Engines::Maxwell3D;
 
 u32 RasterizerMetal::SelectAttachmentReads(const CompactStageInfo& fragment,
-                                           std::span<const AttachmentRead> reads,
+                                           std::span<const VideoCommon::Bindings::AttachmentRead> reads,
                                            std::span<VideoCommon::ImageViewInOut> views,
                                            u32 scratch) {
-    using Maxwell = Tegra::Engines::Maxwell3D::Regs;
-    u32 selector{~0U};
     const Framebuffer* const framebuffer = m_texture_cache.GetFramebuffer();
     if (framebuffer == nullptr || framebuffer->Samples() != 1) {
-        return selector;
+        return Shader::Backend::SPIRV::NO_ATTACHMENT_READS;
     }
     const IR::ViewportsBlock& viewports = *ir_draw->viewports;
-    const bool lower_left = ir_draw->raster->lower_left_origin != 0;
     // The viewport maps the screen position varying to the texel of the pixel being shaded:
     // it covers the whole texture, flipped like a Vulkan viewport with a negative height.
     const auto covers = [&](const VideoCommon::Extent3D& size) {
@@ -69,41 +65,10 @@ u32 RasterizerMetal::SelectAttachmentReads(const CompactStageInfo& fragment,
     };
     // An aliased slot drawn through scratch holds nothing of the image; another slot of
     // the same image may still hold it.
-    const u32 mask = fragment.input_attachment_mask & ~scratch;
-    for (size_t slot = 0; slot < reads.size(); ++slot) {
-        const Shader::PixelLocalRead kind = reads[slot].kind;
-        if (lower_left && kind == Shader::PixelLocalRead::FragCoord) {
-            // The reflected coordinate may read a different row than the current fragment.
-            continue;
-        }
-        VideoCommon::ImageViewInOut& view = views[reads[slot].view];
-        if (!view.id) {
-            continue;
-        }
-        const ImageView& sampled = m_texture_cache.GetImageView(view.id);
-        for (u32 index = 0; index < Maxwell::NumRenderTargets; ++index) {
-            const VideoCommon::ImageViewId target_id = m_texture_cache.ColorBufferViewId(index);
-            if (((mask >> index) & 1) == 0 || !target_id) {
-                continue;
-            }
-            const ImageView& target = m_texture_cache.GetImageView(target_id);
-            if (sampled.image_id != target.image_id || sampled.range.base != target.range.base) {
-                continue;
-            }
-            // Should the view not match this slot, another aliased one cannot match it either.
-            if (sampled.type == VideoCommon::ImageViewType::e2D &&
-                sampled.range.extent.levels == 1 && sampled.range.extent.layers == 1 &&
-                sampled.format == target.format && sampled.HasIdentitySwizzle() &&
-                (kind != Shader::PixelLocalRead::ScreenPosition || covers(sampled.size))) {
-                const u32 shift = static_cast<u32>(slot) * 4;
-                selector = (selector & ~(0xFU << shift)) | (index << shift);
-                // Sampling nothing, the read sees what earlier draws wrote to the attachment.
-                view.id = VideoCommon::NULL_IMAGE_VIEW_ID;
-            }
-            break;
-        }
-    }
-    return selector;
+    return VideoCommon::Bindings::SelectAttachmentReads(
+        m_texture_cache, reads, views, fragment.input_attachment_mask & ~scratch,
+        ir_draw->raster->lower_left_origin != 0, covers,
+        [](const ImageView&, const ImageView&, u32) { return true; });
 }
 
 void RasterizerMetal::ConfigureGraphicsResources(
@@ -146,32 +111,14 @@ void RasterizerMetal::ConfigureGraphicsResources(
     VideoCommon::Bindings::Changes published_changes{};
     bool reused_published_textures = false;
     if (can_use_published) {
-        published_now = VideoCommon::Bindings::Stamp{
-            .channel = maxwell3d,
-            .undeclared = maxwell3d->UndeclaredEffects(),
-            .mapping = gpu_memory->MappingGeneration(),
-            .buffer_binding = m_buffer_cache.BindingSignal(),
-            .buffer_content = m_buffer_cache.ContentSignal(),
-            .engine_write = m_buffer_cache.EngineWriteSignal(),
-            .view_binding = m_texture_cache.GraphicsTablesTracked()
-                                ? m_texture_cache.ViewBindingSignal()
-                                : 0,
-            .view_content = m_texture_cache.ViewContentSignal(),
-            .tick = current_tick,
-            .guest_sync = m_buffer_cache.GuestSyncSignal(),
-            .linked_samplers = via_header_index,
-        };
+        published_now = VideoCommon::Bindings::CurrentStamp(*maxwell3d, *gpu_memory, m_buffer_cache,
+                                                            m_texture_cache, current_tick,
+                                                            via_header_index);
         if (const GraphicsPipeline::PublishedHandles* const pub = pipeline.GetPublishedHandles();
             pub != nullptr && pub->valid) {
-            published_changes = VideoCommon::Bindings::CompareWatched(
-                pub->stamp, pub->uniforms, published_now, maxwell3d->UniformSignals(),
-                pipeline.WatchedSlots(), ~u64{0},
-                [&](u32 buffer_index, DAddr begin, DAddr end) noexcept {
-                    return m_buffer_cache.WatchedWriteVersion(buffer_index, begin, end);
-                },
-                [&](DAddr begin, DAddr end) noexcept {
-                    return m_buffer_cache.HasUnreportedCpuWrites(begin, end);
-                });
+            published_changes = VideoCommon::Bindings::CompareWithBuffers(
+                pub->stamp, pub->uniforms, published_now, *maxwell3d, pipeline.WatchedSlots(),
+                ~u64{0}, m_buffer_cache);
             reused_published_textures =
                 !published_changes.replace_all && !published_changes.textures;
         }
@@ -199,7 +146,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
     };
 
     // Pixel local texture reads of the fragment stage: the view each one samples.
-    boost::container::small_vector<AttachmentRead, 4> attachment_reads;
+    boost::container::small_vector<VideoCommon::Bindings::AttachmentRead, 4> attachment_reads;
     constexpr size_t FRAGMENT_STAGE = static_cast<size_t>(PipelineStage::Fragment);
     constexpr size_t VERTEX_STAGE = static_cast<size_t>(PipelineStage::Vertex);
     constexpr u32 MAX_CACHED_ARRAY_COUNT = 16384;
@@ -240,44 +187,18 @@ void RasterizerMetal::ConfigureGraphicsResources(
         large_desc_records.resize(pub.large_desc_count);
         // Unbound even without descriptors: the last pipeline's storage buffers are still enabled
         for_each_stage([&](size_t, size_t stage, const CompactStageInfo& info) {
-            m_buffer_cache.UnbindGraphicsStorageBuffers(stage);
-            u32 ssbo_index = 0;
-            for (const Shader::StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
-                m_buffer_cache.BindGraphicsStorageBuffer(stage, ssbo_index, desc);
-                ++ssbo_index;
-            }
+            VideoCommon::Bindings::BindStageStorageBuffers(
+                m_buffer_cache, stage, info.storage_buffers_descriptors, m_pointer_windows);
         });
     } else {
         for_each_stage([&](size_t metal_index, size_t stage, const CompactStageInfo& info) {
-            m_buffer_cache.UnbindGraphicsStorageBuffers(stage);
-            u32 ssbo_index = 0;
-            for (const Shader::StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
-                if (desc.is_pointer_window) {
-                    // An unused window is a null binding the shader searches with a zero size
-                    const VideoCommon::PointerWindowRange& window =
-                        m_pointer_windows.ranges[desc.cbuf_offset];
-                    const auto [bound_addr, bound_size] =
-                        m_buffer_cache.BindGraphicsStorageBufferRange(
-                            stage, ssbo_index, window.gpu_addr, window.size,
-                            desc.is_written && window.size != 0);
-                    if (bound_size != window.size) {
-                        // The mapping changed under the window: the shader must not search a null
-                        // buffer
-                        m_pointer_windows
-                            .words[desc.cbuf_offset *
-                                       Shader::Backend::SPIRV::NUM_POINTER_WINDOW_WORDS +
-                                   2] = 0;
-                    }
-                } else {
-                    m_buffer_cache.BindGraphicsStorageBuffer(stage, ssbo_index, desc);
-                }
-                ++ssbo_index;
-            }
+            VideoCommon::Bindings::BindStageStorageBuffers(
+                m_buffer_cache, stage, info.storage_buffers_descriptors, m_pointer_windows);
 
             const std::array<Tegra::Engines::ConstBufferInfo,
                              Tegra::Engines::Maxwell3D::Regs::MaxConstBuffers>& cbufs =
                 maxwell3d->state.shader_stages[stage].const_buffers;
-            Vulkan::DescriptorCbufReader<18> cbuf_reader;
+            VideoCommon::DescriptorCbufReader<18> cbuf_reader;
             using Bound = decltype(cbuf_reader.Bind(*gpu_memory, 0, 0, 0, 0));
             const auto bind = [&](u32 bank, u32 count) {
                 if (bank >= cbufs.size()) {
@@ -560,24 +481,14 @@ void RasterizerMetal::ConfigureGraphicsResources(
         const u64 post_view_binding = m_texture_cache.ViewBindingSignal();
         const u64 post_view_content = m_texture_cache.ViewContentSignal();
         GraphicsPipeline::PublishedHandles& pub = pipeline.EnsurePublishedHandles();
-        const VideoCommon::Bindings::WatchedSlotTable& wtable = pipeline.WatchedSlots();
-        const VideoCommon::Bindings::UniformSignals& usig = maxwell3d->UniformSignals();
         pub.stamp = published_now;
         pub.stamp.view_binding =
             m_texture_cache.GraphicsTablesTracked() ? post_view_binding : 0;
         pub.stamp.view_content = post_view_content;
         pub.stamp.buffer_binding = m_buffer_cache.BindingSignal();
         pub.stamp.buffer_content = m_buffer_cache.ContentSignal();
-        pub.uniforms.Take(
-            wtable, usig, pub.stamp.mapping,
-            [&](size_t stage, u32 slot) noexcept {
-                const Tegra::Engines::ConstBufferInfo& cb =
-                    maxwell3d->state.shader_stages[stage].const_buffers[slot];
-                return m_buffer_cache.UniformBufferDeviceRange(stage, slot, cb.enabled, cb.size);
-            },
-            [&](size_t stage, u32 slot, DAddr begin, DAddr end) noexcept {
-                return m_buffer_cache.WatchedUniformBuffer(stage, slot, begin, end);
-            });
+        VideoCommon::Bindings::TakeWatchedUniforms(pub.uniforms, pipeline.WatchedSlots(), *maxwell3d,
+                                                   pub.stamp.mapping, m_buffer_cache);
         if (!reused_published_textures) {
             pub.views.assign(views.begin(), views.end());
             pub.samplers.assign(samplers.begin(), samplers.end());
@@ -597,7 +508,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
     }
 
     const bool is_rescaling = m_texture_cache.IsRescaling();
-    RescalingMaskBuilder shared_rescaling{};
+    RescalingMasks shared_rescaling{};
     bool any_non_vtg_rescaling = false;
 
     size_t view_it = 0;
@@ -610,8 +521,8 @@ void RasterizerMetal::ConfigureGraphicsResources(
         const bool is_vertex_stage = metal_index == static_cast<size_t>(PipelineStage::Vertex);
         // Non-VTG Vertex and Fragment share one EmitSPIRV Bindings counter; VTG
         // stages each compile with their own zero-based Bindings counter.
-        RescalingMaskBuilder stage_rescaling{};
-        RescalingMaskBuilder& active_rescaling =
+        RescalingMasks stage_rescaling{};
+        RescalingMasks& active_rescaling =
             vtg == nullptr ? shared_rescaling : stage_rescaling;
         const bool track_stage_rescaling =
             is_rescaling && (vtg == nullptr || info.uses_rescaling_uniform);

@@ -9,6 +9,7 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/metal_common/metal_memory_allocator.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
+#include "yuzu_video_core/host_runtime_core.h"
 #include "yuzu_video_core/staging_buffer_pool.h"
 
 namespace Metal {
@@ -90,6 +91,14 @@ private:
 
     const Device& device;
     MemoryAllocator& memory_allocator;
+};
+
+/// The classes that the runtimes of the buffer and the texture caches share
+struct HostRuntimeTraits {
+    using Scheduler = Metal::Scheduler;
+    using StagingBufferPool = Metal::StagingBufferPool;
+    using StagingBufferRef = Metal::StagingBufferRef;
+    using MemoryUsage = Metal::MemoryUsage;
 };
 
 } // namespace Metal

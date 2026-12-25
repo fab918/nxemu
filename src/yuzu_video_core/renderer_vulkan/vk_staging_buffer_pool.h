@@ -7,6 +7,7 @@
 #include <span>
 
 #include "yuzu_common/common_types.h"
+#include "yuzu_video_core/host_runtime_core.h"
 #include "yuzu_video_core/staging_buffer_pool.h"
 #include "yuzu_video_core/vulkan_common/vulkan_memory_allocator.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
@@ -73,6 +74,14 @@ private:
     const Device& device;
     MemoryAllocator& memory_allocator;
     u64 buffer_index = 0;
+};
+
+/// The classes that the runtimes of the buffer and the texture caches share
+struct HostRuntimeTraits {
+    using Scheduler = Vulkan::Scheduler;
+    using StagingBufferPool = Vulkan::StagingBufferPool;
+    using StagingBufferRef = Vulkan::StagingBufferRef;
+    using MemoryUsage = Vulkan::MemoryUsage;
 };
 
 } // namespace Vulkan

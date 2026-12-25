@@ -105,7 +105,7 @@ private:
 class QuadArrayIndexBuffer;
 class QuadStripIndexBuffer;
 
-class BufferCacheRuntime {
+class BufferCacheRuntime : public VideoCommon::HostRuntimeCore<HostRuntimeTraits> {
     friend Buffer;
 
     using PrimitiveTopology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
@@ -119,17 +119,6 @@ public:
                                 DescriptorPool& descriptor_pool);
 
     void TickFrame(Common::SlotVector<Buffer>& slot_buffers) noexcept;
-
-    /// Notes that the commands being recorded write to a buffer.
-    void MarkHostWrite(const Buffer& buffer);
-
-    [[nodiscard]] u64 CurrentTick() const noexcept;
-
-    [[nodiscard]] bool IsFree(u64 tick) const noexcept;
-
-    void Wait(u64 tick);
-
-    void Finish();
 
     u64 GetDeviceLocalMemory() const;
 
@@ -192,14 +181,6 @@ public:
     ~BufferCacheRuntime();
 
     u32 GetStorageBufferAlignment() const;
-
-    [[nodiscard]] StagingBufferRef UploadStagingBuffer(size_t size);
-
-    [[nodiscard]] StagingBufferRef DownloadStagingBuffer(size_t size, bool deferred = false);
-
-    bool CanReorderUpload(const Buffer& buffer, std::span<const VideoCommon::BufferCopy> copies);
-
-    void FreeDeferredStagingBuffer(StagingBufferRef& ref);
 
     void PreCopyBarrier();
 
@@ -372,8 +353,6 @@ private:
 
     const Device& device;
     MemoryAllocator& memory_allocator;
-    Scheduler& scheduler;
-    StagingBufferPool& staging_pool;
     GuestDescriptorQueue& guest_descriptor_queue;
     bool rebase_indices{};
     u32 first_index_bias{};

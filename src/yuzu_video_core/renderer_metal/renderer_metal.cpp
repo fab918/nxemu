@@ -157,12 +157,11 @@ void RendererMetal::Composite(std::span<const Tegra::FramebufferConfig> framebuf
         return;
     }
 
-    if (HoldIncompleteFrame()) {
+    if (m_incomplete_frames.Hold(m_rasterizer.TakeFrameDraws())) {
         m_scheduler.Record([](CommandContext& context) { context.EndEncoding(); });
         m_scheduler.Flush();
         return;
     }
-    m_presented_once = true;
 
     const Layout::FramebufferLayout& layout = render_window.GetFramebufferLayout();
     if (layout.width == 0 || layout.height == 0) {
@@ -256,32 +255,6 @@ void RendererMetal::Composite(std::span<const Tegra::FramebufferConfig> framebuf
     }
 
     RenderScreenshot(framebuffers);
-}
-
-bool RendererMetal::HoldIncompleteFrame() {
-    // A scene that just loaded compiles many pipelines at once, and its first frames miss many
-    // draws. Those frames are not shown: the screen keeps the previous frame, often the
-    // transition, while emulation goes on. During play, a few missing draws are better than a
-    // frozen screen, so frames are held only right after a scene change, and never for long.
-    constexpr std::chrono::milliseconds scene_change_window{1000};
-    constexpr std::chrono::milliseconds max_hold{1500};
-    constexpr u32 incomplete_percent = 10;
-    const RasterizerMetal::FrameDraws draws = m_rasterizer.TakeFrameDraws();
-    const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
-    if (draws.new_render_targets) {
-        m_last_new_render_target = now;
-    }
-    const bool incomplete =
-        draws.skipped > 0 && draws.skipped * 100 >= draws.total * incomplete_percent;
-    if (!incomplete) {
-        m_incomplete_since.reset();
-    } else if (!m_incomplete_since) {
-        m_incomplete_since = now;
-        m_hold_incomplete =
-            m_last_new_render_target && now - *m_last_new_render_target < scene_change_window;
-    }
-    return incomplete && m_hold_incomplete && m_presented_once &&
-           now - *m_incomplete_since < max_hold;
 }
 
 void RendererMetal::RenderScreenshot(std::span<const Tegra::FramebufferConfig> framebuffers) {

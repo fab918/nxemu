@@ -399,8 +399,8 @@ MTL::Texture* Buffer::View(u32 offset, u32 size, VideoCore::Surface::PixelFormat
 
 BufferCacheRuntime::BufferCacheRuntime(const Device& device_, MemoryAllocator& memory_allocator_,
                                        Scheduler& scheduler_, StagingBufferPool& staging_pool_)
-    : device{device_}, memory_allocator{memory_allocator_}, scheduler{scheduler_},
-      staging_pool{staging_pool_}, index_pass{device_, scheduler_, staging_pool_} {
+    : HostRuntimeCore{scheduler_, staging_pool_}, device{device_},
+      memory_allocator{memory_allocator_}, index_pass{device_, scheduler_, staging_pool_} {
     readback_shadow_budget =
         std::make_shared<VideoCommon::ReadbackShadowBudget>(GetDeviceLocalMemory());
     if (device.HasUnifiedMemory()) {
@@ -684,24 +684,8 @@ void BufferCacheRuntime::TickFrame(Common::SlotVector<Buffer>& slot_buffers) noe
     ResetDrawBindings();
 }
 
-u64 BufferCacheRuntime::CurrentTick() const noexcept {
-    return scheduler.CurrentTick();
-}
-
 u64 BufferCacheRuntime::KnownGpuTick() const noexcept {
     return scheduler.GetMasterSemaphore().KnownGpuTick();
-}
-
-void BufferCacheRuntime::Wait(u64 buffer_tick) {
-    scheduler.Wait(buffer_tick);
-}
-
-bool BufferCacheRuntime::IsFree(u64 tick) const {
-    return scheduler.IsFree(tick);
-}
-
-void BufferCacheRuntime::Finish() {
-    scheduler.Finish();
 }
 
 u64 BufferCacheRuntime::GetDeviceLocalMemory() const {
@@ -741,24 +725,6 @@ bool BufferCacheRuntime::AllocatePrefetch(u32 size, u32& offset, u8*& pointer) {
 
 void BufferCacheRuntime::ReleasePrefetch(uint64_t position) {
     prefetch_ring.Release(position, scheduler.CurrentTick());
-}
-
-StagingBufferRef BufferCacheRuntime::UploadStagingBuffer(size_t size) {
-    return staging_pool.Request(size, MemoryUsage::Upload);
-}
-
-StagingBufferRef BufferCacheRuntime::DownloadStagingBuffer(size_t size, bool deferred) {
-    return staging_pool.Request(size, MemoryUsage::Download, deferred);
-}
-
-void BufferCacheRuntime::FreeDeferredStagingBuffer(StagingBufferRef& ref) {
-    staging_pool.FreeDeferred(ref);
-}
-
-bool BufferCacheRuntime::CanReorderUpload(const Buffer& buffer,
-                                          std::span<const VideoCommon::BufferCopy> copies) {
-    return !videoSettings.disable_buffer_reorder &&
-           VideoCommon::CanMoveUploadAhead(buffer, copies);
 }
 
 void BufferCacheRuntime::PreCopyBarrier() {
@@ -914,10 +880,6 @@ void BufferCacheRuntime::CopyBuffer(MTL::Buffer* dst_buffer, MTL::Buffer* src_bu
                                     copy.size);
         }
     });
-}
-
-void BufferCacheRuntime::MarkHostWrite(const Buffer& buffer) {
-    scheduler.MarkBufferWrite(buffer.Handle());
 }
 
 void BufferCacheRuntime::ClearBuffer(MTL::Buffer* dest_buffer, u32 offset, size_t size,

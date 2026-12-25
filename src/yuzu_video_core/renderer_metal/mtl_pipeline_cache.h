@@ -26,10 +26,10 @@
 #include "yuzu_shader_recompiler/object_pool.h"
 #include "yuzu_shader_recompiler/profile.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
+#include "yuzu_video_core/cbuf_size_dependencies.h"
 #include "yuzu_video_core/renderer_metal/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_metal/mtl_compute_pipeline.h"
 #include "yuzu_video_core/renderer_metal/mtl_graphics_pipeline.h"
-#include "yuzu_video_core/renderer_vulkan/cbuf_size_dependencies.h"
 #include "yuzu_video_core/shader_cache.h"
 
 namespace VideoCore {
@@ -256,7 +256,6 @@ private:
     void ObserveGraphicsEnvironments(const GraphicsPipelineCacheKey& key,
                                      const GraphicsEnvironments& environments,
                                      const GraphicsPipeline* pipeline);
-    [[nodiscard]] bool HasUnknownDependencies(const GraphicsPipelineCacheKey& key) const;
     [[nodiscard]] static GraphicsPipelineCacheKey WithoutUnknownDependencies(
         GraphicsPipelineCacheKey key);
 
@@ -342,8 +341,8 @@ private:
     FixedPipelineState graphics_state{};
 
     GraphicsPipelineCacheKey graphics_key{};
-    Vulkan::CbufSizeDependencies cbuf_size_dependencies;
-    Vulkan::GraphicsCbufSizeState<5, 18> graphics_cbuf_size_state;
+    VideoCommon::CbufSizeDependencies cbuf_size_dependencies;
+    VideoCommon::GraphicsCbufSizeState<5, 18> graphics_cbuf_size_state;
 
     ComputePipelineCacheKey compute_key{};
 

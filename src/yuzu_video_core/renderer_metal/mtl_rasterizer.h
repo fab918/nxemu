@@ -20,6 +20,7 @@
 #include "yuzu_video_core/accelerate_dma.h"
 #include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
+#include "yuzu_video_core/descriptor_lookup.h"
 #include "yuzu_video_core/ir/compute_batch_tracker.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
@@ -36,7 +37,7 @@
 #include "yuzu_video_core/renderer_metal/mtl_staging_buffer_pool.h"
 #include "yuzu_video_core/renderer_metal/mtl_texture_cache.h"
 #include "yuzu_video_core/renderer_metal/mtl_transform_feedback.h"
-#include "yuzu_video_core/renderer_vulkan/descriptor_lookup.h"
+#include "yuzu_video_core/shader_resources.h"
 
 namespace Core {
 class System;
@@ -44,7 +45,6 @@ class System;
 
 namespace Metal {
 class Device;
-class RescalingMaskBuilder;
 class Scheduler;
 
 // Whether captured transform feedback is written back to guest RAM. Not dead
@@ -370,16 +370,10 @@ private:
         bool reads_gpu_texture{};
     };
 
-    /// A pixel local read of the fragment stage, and which of the views it samples
-    struct AttachmentRead {
-        size_t view;
-        Shader::PixelLocalRead kind;
-    };
-
     /// Picks the color attachment each pixel local read of the fragment shader takes
     /// through framebuffer fetch, and nulls the view it would have sampled instead.
     u32 SelectAttachmentReads(const CompactStageInfo& fragment,
-                              std::span<const AttachmentRead> reads,
+                              std::span<const VideoCommon::Bindings::AttachmentRead> reads,
                               std::span<VideoCommon::ImageViewInOut> views, u32 scratch);
 
     /// The colour attachments a draw with `pipeline` may modify.
@@ -553,54 +547,9 @@ private:
     using MetalComputeBatchTracker =
         VideoCommon::IR::ComputeBatchTracker<const MTL::Buffer*, const void*>;
 
-    struct ComputeDispatchAccesses {
-        static constexpr size_t MaxBuffers = 48;
-        static constexpr size_t MaxImages = 24;
-        using BufferSpan = MetalComputeBatchTracker::BufferSpan;
-        using ImageSpan = MetalComputeBatchTracker::ImageSpan;
-
-        std::array<BufferSpan, MaxBuffers> buffers{};
-        std::array<ImageSpan, MaxImages> images{};
-        size_t num_buffers{};
-        size_t num_images{};
-        bool untracked{};
-        bool has_image_writes{};
-        bool dynamic_image_reads{};
-
-        void Reset() noexcept {
-            num_buffers = 0;
-            num_images = 0;
-            untracked = false;
-            has_image_writes = false;
-            dynamic_image_reads = false;
-        }
-
-        void PushBuffer(const MTL::Buffer* buf, u64 off, u64 sz, u64 dev_addr, u64 dev_size,
-                        bool is_write) noexcept {
-            if (num_buffers >= MaxBuffers) {
-                untracked = true;
-                return;
-            }
-            buffers[num_buffers++] = BufferSpan{buf, off, sz, dev_addr, dev_size, is_write};
-        }
-
-        void PushImage(u32 img_id, bool is_write) noexcept {
-            has_image_writes |= is_write;
-            if (num_images >= MaxImages) {
-                untracked = true;
-                return;
-            }
-            images[num_images++] = ImageSpan{nullptr, img_id, is_write};
-        }
-
-        [[nodiscard]] std::span<const BufferSpan> Buffers() const noexcept {
-            return std::span<const BufferSpan>(buffers.data(), num_buffers);
-        }
-
-        [[nodiscard]] std::span<const ImageSpan> Images() const noexcept {
-            return std::span<const ImageSpan>(images.data(), num_images);
-        }
-    };
+    // Metal tracks the hazards of its textures: dispatches only name the images they use
+    using ComputeDispatchAccesses =
+        VideoCommon::IR::ComputeDispatchAccesses<const MTL::Buffer*, const void*>;
 
     [[nodiscard]] bool ConfigureComputeResources(
         const VideoCommon::IR::ComputeCommand& qmd, const ComputePipeline& pipeline,
@@ -757,7 +706,7 @@ private:
     /// textures/stage) avoid repeated heap reallocations and redundant guest-memory TSC lookups.
     std::vector<VideoCommon::ImageViewInOut> m_scratch_views;
     std::vector<VideoCommon::SamplerId> m_scratch_samplers;
-    Vulkan::DrawDescriptorCache<VideoCommon::SamplerId, 256> m_sampler_cache;
+    VideoCommon::DrawDescriptorCache<VideoCommon::SamplerId, 256> m_sampler_cache;
     /// Per-tick cache for Set 1 bindless texture/sampler tables so draws sharing
     /// the same guest TIC/TSC table skip rebuilding and re-hashing thousands of
     /// entries on every draw.

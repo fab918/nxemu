@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstring>
 #include <span>
+#include <vector>
 
 #include "common/alignment.h"
 #include "yuzu_common/common_types.h"

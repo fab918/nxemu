@@ -131,6 +131,7 @@ add_library(video_core STATIC
     cache_types.h
     flush_region_cache_filter.h
     capture.h
+    cbuf_size_dependencies.h
     cdma_pusher.cpp
     cdma_pusher.h
     composite_request.h
@@ -227,9 +228,11 @@ add_library(video_core STATIC
     fence_profile.h
     gpu.cpp
     gpu.h
+    gpu_ticks.h
     gpu_thread.cpp
     gpu_thread.h
     guest_memory.h
+    incomplete_frame_hold.h
     invalidation_accumulator.h
     lock_order.cpp
     lock_order.h
@@ -264,6 +267,7 @@ add_library(video_core STATIC
     rare_readbacks.cpp
     rare_readbacks.h
     accelerate_dma.h
+    host_runtime_core.h
     rasterizer_core.h
     rasterizer_interface.h
     renderer_base.cpp
@@ -294,11 +298,10 @@ add_library(video_core STATIC
     renderer_vulkan/present/window_adapt_pass.h
     renderer_vulkan/blit_image.cpp
     renderer_vulkan/blit_image.h
-    renderer_vulkan/descriptor_lookup.h
+    descriptor_lookup.h
     renderer_vulkan/descriptor_limits.h
     renderer_vulkan/descriptor_copy_cache.h
     renderer_vulkan/descriptor_payload.h
-    renderer_vulkan/cbuf_size_dependencies.h
     renderer_vulkan/fixed_pipeline_state.cpp
     renderer_vulkan/fixed_pipeline_state.h
     renderer_vulkan/ir_to_vk.h
@@ -350,7 +353,6 @@ add_library(video_core STATIC
     renderer_vulkan/vk_render_pass_cache.h
     renderer_vulkan/vk_resource_pool.cpp
     renderer_vulkan/vk_resource_pool.h
-    renderer_vulkan/upload_order_tracker.h
     renderer_vulkan/vk_bindless_heap.cpp
     renderer_vulkan/vk_bindless_heap.h
     renderer_vulkan/vk_scheduler.cpp
@@ -379,6 +381,7 @@ add_library(video_core STATIC
     snapshot_memory_budget.h
     shader_notify.cpp
     shader_notify.h
+    shader_resources.h
     smaa_area_tex.h
     smaa_search_tex.h
     surface.cpp
@@ -410,6 +413,8 @@ add_library(video_core STATIC
     texture_cache/texture_cache.h
     texture_cache/texture_cache_base.h
     texture_cache/types.h
+    texture_cache/reinterpret_copies.cpp
+    texture_cache/reinterpret_copies.h
     texture_cache/util.cpp
     texture_cache/util.h
     textures/astc.h
@@ -425,8 +430,10 @@ add_library(video_core STATIC
     textures/workers.h
     transform_feedback.cpp
     transform_feedback.h
+    upload_order_tracker.h
     video_core.cpp
     video_core.h
+    written_buffers.h
     watermark.cpp
     watermark.h
     vulkan_common/vulkan_debug_callback.cpp

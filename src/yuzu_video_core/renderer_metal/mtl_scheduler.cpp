@@ -501,8 +501,7 @@ void Scheduler::WorkerBeginUpload() {
     mtl4_upload_has_work = false;
     mtl4_upload_table_bound = false;
     mtl4_upload_dispatched = false;
-    upload_written_ranges.clear();
-    upload_buffer_bounds.clear();
+    upload_order.Reset();
 }
 
 MTL4::CommandBuffer* Scheduler::WorkerFinishUpload() {
@@ -692,8 +691,7 @@ u64 Scheduler::FlushLocked(std::unique_lock<std::mutex>& lock,
     pass_storage_writes.store(false, std::memory_order_relaxed);
     flush_at_pass_boundary.store(false, std::memory_order_relaxed);
     passes_since_flush.store(0, std::memory_order_relaxed);
-    written_buffers.clear();
-    all_buffers_written = false;
+    written_buffers.Clear();
     DispatchWorkLocked();
     lock.unlock();
     return signal_tick;
@@ -706,20 +704,8 @@ bool Scheduler::IsCurrentRenderPass(const RenderPassState& state) const noexcept
 }
 
 void Scheduler::MarkBufferWrite(const MTL::Buffer* buffer) {
-    static constexpr size_t MAX_WRITTEN_BUFFERS = 64;
-    if (buffer == nullptr) {
-        return;
-    }
     std::scoped_lock lock{chunk_mutex};
-    if (all_buffers_written ||
-        std::ranges::find(written_buffers, buffer) != written_buffers.end()) {
-        return;
-    }
-    if (written_buffers.size() == MAX_WRITTEN_BUFFERS) {
-        all_buffers_written = true;
-        return;
-    }
-    written_buffers.push_back(buffer);
+    written_buffers.Mark(buffer);
 }
 
 bool Scheduler::IsBufferWritten(const MTL::Buffer* buffer) const noexcept {
@@ -727,13 +713,12 @@ bool Scheduler::IsBufferWritten(const MTL::Buffer* buffer) const noexcept {
         return false;
     }
     std::scoped_lock lock{chunk_mutex};
-    return all_buffers_written ||
-           std::ranges::find(written_buffers, buffer) != written_buffers.end();
+    return written_buffers.Contains(buffer);
 }
 
 bool Scheduler::HasWrittenBuffers() const noexcept {
     std::scoped_lock lock{chunk_mutex};
-    return all_buffers_written || !written_buffers.empty();
+    return !written_buffers.Empty();
 }
 
 u64 Scheduler::Flush(std::function<void()> after_commit) {

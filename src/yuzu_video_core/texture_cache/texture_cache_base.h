@@ -150,10 +150,10 @@ class TextureCache : public VideoCommon::ChannelSetupCaches<TextureCacheChannelI
     using Runtime = typename P::Runtime;
     static constexpr bool SUPPORTS_ASYNC_GC =
         IMPLEMENTS_ASYNC_DOWNLOADS && requires(Runtime& backend, u64 tick) {
-            backend.GetReadbackTick();
-            backend.IsReadbackReady(tick);
-            backend.WaitReadback(tick);
-            backend.SubmitReadbacks();
+            backend.CurrentTick();
+            backend.IsFree(tick);
+            backend.Wait(tick);
+            backend.Flush();
         };
     using Image = typename P::Image;
     using ImageAlloc = typename P::ImageAlloc;
@@ -1032,16 +1032,16 @@ private:
     {
         if constexpr (requires { runtime.ReadbackTickSource(); })
         {
-            // The same tick GetReadbackTick() returns, without a call on every draw
+            // The same tick CurrentTick() returns, without a call on every draw
             if (!readback_tick_source) [[unlikely]]
             {
                 readback_tick_source = runtime.ReadbackTickSource();
             }
             return readback_tick_source->load(std::memory_order_acquire);
         }
-        else if constexpr (requires { runtime.GetReadbackTick(); })
+        else if constexpr (requires { runtime.CurrentTick(); })
         {
-            return runtime.GetReadbackTick();
+            return runtime.CurrentTick();
         }
         else
         {

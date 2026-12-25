@@ -131,6 +131,10 @@
     <ClInclude Include="flush_region_cache_filter.h" />
     <ClInclude Include="capture.h" />
     <ClInclude Include="cdma_pusher.h" />
+    <ClInclude Include="written_buffers.h" />
+    <ClInclude Include="gpu_ticks.h" />
+    <ClInclude Include="shader_resources.h" />
+    <ClInclude Include="incomplete_frame_hold.h" />
     <ClInclude Include="composite_request.h" />
     <ClInclude Include="compatible_formats.h" />
     <ClInclude Include="capture\gpu_capture.h" />
@@ -207,6 +211,7 @@
     <ClInclude Include="rare_readbacks.h" />
     <ClInclude Include="rasterizer_download_area.h" />
     <ClInclude Include="accelerate_dma.h" />
+    <ClInclude Include="host_runtime_core.h" />
     <ClInclude Include="rasterizer_core.h" />
     <ClInclude Include="rasterizer_interface.h" />
     <ClInclude Include="renderer_base.h" />
@@ -232,16 +237,16 @@
     <ClInclude Include="renderer_vulkan\present\window_adapt_pass.h" />
     <ClInclude Include="renderer_vulkan\renderer_vulkan.h" />
     <ClInclude Include="renderer_vulkan\descriptor_copy_cache.h" />
-    <ClInclude Include="renderer_vulkan\upload_order_tracker.h" />
+    <ClInclude Include="upload_order_tracker.h" />
     <ClInclude Include="renderer_vulkan\vk_blit_screen.h" />
     <ClInclude Include="renderer_vulkan\vk_buffer_cache.h" />
     <ClInclude Include="renderer_vulkan\vk_command_pool.h" />
     <ClInclude Include="renderer_vulkan\vk_compute_pass.h" />
     <ClInclude Include="renderer_vulkan\vk_depth_stencil_download.h" />
-    <ClInclude Include="renderer_vulkan\descriptor_lookup.h" />
+    <ClInclude Include="descriptor_lookup.h" />
     <ClInclude Include="renderer_vulkan\descriptor_limits.h" />
     <ClInclude Include="renderer_vulkan\descriptor_payload.h" />
-    <ClInclude Include="renderer_vulkan\cbuf_size_dependencies.h" />
+    <ClInclude Include="cbuf_size_dependencies.h" />
     <ClInclude Include="renderer_vulkan\vk_compute_pipeline.h" />
     <ClInclude Include="renderer_vulkan\vk_descriptor_pool.h" />
     <ClInclude Include="renderer_vulkan\vk_display.h" />
@@ -300,6 +305,7 @@
     <ClInclude Include="texture_cache\texture_cache.h" />
     <ClInclude Include="texture_cache\texture_cache_base.h" />
     <ClInclude Include="texture_cache\types.h" />
+    <ClInclude Include="texture_cache\reinterpret_copies.h" />
     <ClInclude Include="texture_cache\util.h" />
     <ClInclude Include="transform_feedback.h" />
     <ClInclude Include="video_core.h" />
@@ -468,6 +474,7 @@
     <ClCompile Include="texture_cache\image_view_base.cpp" />
     <ClCompile Include="texture_cache\image_view_info.cpp" />
     <ClCompile Include="texture_cache\texture_cache.cpp" />
+    <ClCompile Include="texture_cache\reinterpret_copies.cpp" />
     <ClCompile Include="texture_cache\util.cpp" />
     <ClCompile Include="transform_feedback.cpp" />
     <ClCompile Include="video_core.cpp" />

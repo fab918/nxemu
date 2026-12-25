@@ -11,7 +11,7 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 
-namespace Vulkan {
+namespace VideoCommon {
 
 /// Compact subset of Shader::Info retained after native pipeline creation for draw/dispatch-time
 /// descriptor binding, without inline small/static_vector padding or compile-only metadata.
@@ -219,4 +219,4 @@ private:
     std::array<Value, NumSlots> values{};
 };
 
-} // namespace Vulkan
+} // namespace VideoCommon

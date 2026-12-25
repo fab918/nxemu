@@ -25,10 +25,10 @@
 #include "yuzu_shader_recompiler/object_pool.h"
 #include "yuzu_shader_recompiler/profile.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/cbuf_size_dependencies.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/ir/state_changes.h"
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
-#include "yuzu_video_core/renderer_vulkan/cbuf_size_dependencies.h"
 #include "yuzu_video_core/renderer_vulkan/async_pipeline_build.h"
 #include "yuzu_video_core/renderer_vulkan/native_pipeline_build_queue.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
@@ -100,6 +100,8 @@ class RenderPassCache;
 class Scheduler;
 class StagingBufferPool;
 
+using VideoCommon::CbufSizeDependencies;
+using VideoCommon::GraphicsCbufSizeState;
 using VideoCommon::ShaderInfo;
 
 struct ShaderPools {
@@ -214,8 +216,6 @@ private:
 
     /// Key of the pending build whose translation tells which sizes the current key keeps
     [[nodiscard]] static GraphicsPipelineCacheKey WithoutSizes(GraphicsPipelineCacheKey key);
-
-    [[nodiscard]] bool HasUnknownSizes(const GraphicsPipelineCacheKey& key) const;
 
     /// Builds the pipeline of the current draw. An urgent build goes before every queued one.
     std::shared_ptr<GraphicsPipeline> CreateGraphicsPipeline(bool urgent = false);

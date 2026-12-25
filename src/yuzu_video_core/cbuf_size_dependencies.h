@@ -2,15 +2,17 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <limits>
 #include <unordered_map>
 
 #include "yuzu_common/common_types.h"
+#include "yuzu_video_core/shader_environment.h"
 #include "yuzu_video_core/texture_cache/hash.h"
 
-namespace Vulkan {
+namespace VideoCommon {
 
 template <typename Key, typename Cache, typename Unreplaced>
 typename Cache::mapped_type FindUnreplacedPipelineAlias(const Key& key, const Cache& cache,
@@ -73,6 +75,37 @@ public:
                 sizes[bank] = 0;
             }
         }
+    }
+
+    /// True when the dependencies of a shader of the graphics key are not known yet
+    template <typename GraphicsKey>
+    bool HasUnknown(const GraphicsKey& key) const {
+        return std::ranges::any_of(key.unique_hashes,
+                                   [this](u64 hash) { return !IsKnown(hash); });
+    }
+
+    /// Clears the sizes that no shader of the graphics key depends on
+    template <typename GraphicsKey>
+    void NormalizeGraphics(GraphicsKey& key) const {
+        u32 all{};
+        for (size_t stage = 0; stage < key.cbuf_sizes.size(); ++stage) {
+            const u32 mask =
+                Mask(key.unique_hashes[stage + 1]) | (stage == 0 ? Mask(key.unique_hashes[0]) : 0);
+            Normalize(key.cbuf_sizes[stage], mask);
+            all |= mask;
+        }
+        if ((all & TEXTURE_POOL_SIZE_BIT) == 0) {
+            key.texture_pool = {};
+        }
+    }
+
+    /// Clears all the sizes of a graphics key, to find it before its dependencies are known
+    template <typename GraphicsKey>
+    static void ClearGraphicsSizes(GraphicsKey& key) {
+        for (auto& sizes : key.cbuf_sizes) {
+            sizes.fill(0);
+        }
+        key.texture_pool = {};
     }
 
 private:
@@ -150,4 +183,4 @@ private:
     u64 revision{std::numeric_limits<u64>::max()};
 };
 
-} // namespace Vulkan
+} // namespace VideoCommon

@@ -36,7 +36,6 @@
 #include "yuzu_video_core/renderer_metal/mtl_draw_state.h"
 #include "yuzu_video_core/renderer_metal/mtl_shader_bindings.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
-#include "yuzu_video_core/renderer_vulkan/descriptor_lookup.h"
 
 namespace Metal {
 
@@ -513,7 +512,7 @@ bool RasterizerMetal::ConfigureComputeResources(
     const auto cbuf_enabled = [&](u32 index) {
         return qmd.Enabled(index);
     };
-    Vulkan::DescriptorCbufReader<8> cbuf_reader;
+    VideoCommon::DescriptorCbufReader<8> cbuf_reader;
     const auto bind = [&](u32 bank, u32 count) {
         using Bound = decltype(cbuf_reader.Bind(*gpu_memory, 0, 0, 0, 0));
         if (!cbuf_enabled(bank)) {
@@ -665,7 +664,7 @@ bool RasterizerMetal::ConfigureComputeResources(
         return view != nullptr ? view : null_texel;
     };
 
-    RescalingMaskBuilder rescaling{};
+    RescalingMasks rescaling{};
 
     size_t view_it = 0;
     size_t sampler_it = 0;
@@ -808,7 +807,7 @@ bool RasterizerMetal::ConfigureComputeResources(
     for (const VideoCommon::ImageViewInOut& vw : views) {
         if (vw.id != VideoCommon::NULL_IMAGE_VIEW_ID) {
             const VideoCommon::ImageId image_id = m_texture_cache.GetImageView(vw.id).image_id;
-            out_accesses.PushImage(image_id.index, vw.blacklist);
+            out_accesses.PushImage(nullptr, image_id.index, vw.blacklist);
         }
     }
 

@@ -7,7 +7,7 @@
 #include <set>
 #include <stdexcept>
 #include <unordered_set>
-#include "yuzu_video_core/renderer_vulkan/cbuf_size_dependencies.h"
+#include "yuzu_video_core/cbuf_size_dependencies.h"
 #include "common/bit_cast.h"
 #include "video_settings.h"
 #include "yuzu_common/logging/log.h"
@@ -25,6 +25,8 @@ void assert_fail_impl(const char *, uint32_t, const char *, const char *) { thro
 [[noreturn]] void unreachable_impl(const char *, uint32_t, const char *, const char *) { throw std::runtime_error("renderer unreachable"); }
 
 using namespace Vulkan;
+using VideoCommon::FindUnreplacedPipelineAlias;
+using VideoCommon::PublishNormalizedPipelineAlias;
 #include "legacy_fixed_state.inc"
 #include "legacy_guest_words.inc"
 #include "draw_blocks_fixture.h"

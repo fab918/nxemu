@@ -1890,7 +1890,7 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
                     std::scoped_lock lock{state.cache_mutex};
                     cbuf_size_dependencies.Observe(key.unique_hash, env_.CbufSizeMask());
                     const u32 observed_mask = cbuf_size_dependencies.Mask(key.unique_hash);
-                    Vulkan::CbufSizeDependencies::Normalize(key.cbuf_sizes, observed_mask);
+                    VideoCommon::CbufSizeDependencies::Normalize(key.cbuf_sizes, observed_mask);
                     if ((observed_mask & VideoCommon::TEXTURE_POOL_SIZE_BIT) == 0) {
                         key.texture_table_size = 0;
                     }
@@ -2260,16 +2260,7 @@ void PipelineCache::SerializeGraphicsPipeline(const GraphicsPipelineCacheKey& ke
 }
 
 void PipelineCache::NormalizeGraphicsCbufSizes(GraphicsPipelineCacheKey& key) const {
-    for (size_t stage = 0; stage < key.cbuf_sizes.size(); ++stage) {
-        const u32 mask = cbuf_size_dependencies.Mask(key.unique_hashes[stage + 1]) |
-                         (stage == 0 ? cbuf_size_dependencies.Mask(key.unique_hashes[0]) : 0);
-        Vulkan::CbufSizeDependencies::Normalize(key.cbuf_sizes[stage], mask);
-    }
-    if (std::ranges::none_of(key.unique_hashes, [this](u64 hash) {
-            return (cbuf_size_dependencies.Mask(hash) & VideoCommon::TEXTURE_POOL_SIZE_BIT) != 0;
-        })) {
-        key.texture_pool = {};
-    }
+    cbuf_size_dependencies.NormalizeGraphics(key);
     if (key.unique_hashes[4] == 0) {
         key.state.topology = 0;
         if (key.state.topology_class != MTL::PrimitiveTopologyClassPoint) {
@@ -2315,16 +2306,8 @@ void PipelineCache::ObserveGraphicsEnvironments(const GraphicsPipelineCacheKey& 
     }
 }
 
-bool PipelineCache::HasUnknownDependencies(const GraphicsPipelineCacheKey& key) const {
-    return std::ranges::any_of(
-        key.unique_hashes, [this](u64 hash) { return !cbuf_size_dependencies.IsKnown(hash); });
-}
-
 GraphicsPipelineCacheKey PipelineCache::WithoutUnknownDependencies(GraphicsPipelineCacheKey key) {
-    for (std::array<u32, 18>& sizes : key.cbuf_sizes) {
-        sizes.fill(0);
-    }
-    key.texture_pool = {};
+    VideoCommon::CbufSizeDependencies::ClearGraphicsSizes(key);
     if (key.unique_hashes[4] == 0) {
         key.state.topology = 0;
         if (key.state.topology_class != MTL::PrimitiveTopologyClassPoint) {
@@ -2410,7 +2393,7 @@ bool PipelineCache::QueueGraphicsPipeline(const GraphicsPipelineCacheKey& key,
             job->environments.envs[index].SetSnapshot(snapshot);
         }
     }
-    if (HasUnknownDependencies(key)) {
+    if (cbuf_size_dependencies.HasUnknown(key)) {
         pending_unknown_sizes.try_emplace(WithoutUnknownDependencies(key), job);
     }
     pending_graphics.emplace(key, job);
@@ -2586,7 +2569,7 @@ ComputePipeline* PipelineCache::TryImportedCompute(const VideoCommon::IR::Comput
         cbuf_size_dependencies.Observe(key.unique_hash, candidate.environment.CbufSizeMask());
         ComputePipelineCacheKey normalized = key;
         const u32 observed_mask = cbuf_size_dependencies.Mask(key.unique_hash);
-        Vulkan::CbufSizeDependencies::Normalize(normalized.cbuf_sizes, observed_mask);
+        VideoCommon::CbufSizeDependencies::Normalize(normalized.cbuf_sizes, observed_mask);
         if ((observed_mask & VideoCommon::TEXTURE_POOL_SIZE_BIT) == 0) {
             normalized.texture_table_size = 0;
         }
@@ -2845,7 +2828,7 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
             uit != pending_unknown_sizes.end()) {
             GraphicsPipelineCacheKey candidate = uit->second->key;
             NormalizeGraphicsCbufSizes(candidate);
-            if (HasUnknownDependencies(graphics_key) || candidate == graphics_key) {
+            if (cbuf_size_dependencies.HasUnknown(graphics_key) || candidate == graphics_key) {
                 if (GraphicsPipeline* resolved =
                         handle_pending(uit->second->key, uit->second, /*exact_match=*/false)) {
                     return resolved;
@@ -2962,7 +2945,7 @@ ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::Co
         if (built) {
             cbuf_size_dependencies.Observe(compute_key.unique_hash, env.CbufSizeMask());
             const u32 observed_mask = cbuf_size_dependencies.Mask(compute_key.unique_hash);
-            Vulkan::CbufSizeDependencies::Normalize(out_key.cbuf_sizes, observed_mask);
+            VideoCommon::CbufSizeDependencies::Normalize(out_key.cbuf_sizes, observed_mask);
             out_key.texture_table_size =
                 (observed_mask & VideoCommon::TEXTURE_POOL_SIZE_BIT) != 0 ? compute_pool_key() : 0U;
         }

@@ -194,68 +194,16 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
     };
 
     DescriptorCbufReader<8> cbuf_reader;
-    const auto bind_cbuf = [&](u32 bank, u32 count) {
+    const auto bind_cbuf = [&](u32 bank, u32 count)
+        -> std::optional<DescriptorCbufReader<8>::BoundBuffer<Tegra::MemoryManager>> {
         if (!qmd.Enabled(bank)) [[unlikely]] {
-            return cbuf_reader.Bind(gpu_memory, 0, 0, 0, 0);
+            ASSERT(false);
+            return std::nullopt;
         }
         return cbuf_reader.Bind(gpu_memory, bank, qmd.constant_buffer_addresses[bank],
                                 qmd.constant_buffer_sizes[bank], count);
     };
     const bool via_header_index{qmd.linked_samplers};
-    const auto prepare_handle{[&](const auto& desc) {
-        ASSERT(qmd.Enabled(desc.cbuf_index));
-        const DescriptorCbufReader<8>::BoundBuffer<Tegra::MemoryManager> primary = bind_cbuf(desc.cbuf_index, desc.count);
-        u32 uniform_offset{};
-        bool invalid_uniform_index{};
-        if constexpr (requires { desc.has_index_cbuf; }) {
-            if (desc.has_index_cbuf) {
-                ASSERT(qmd.Enabled(desc.index_cbuf_index));
-                const DescriptorCbufReader<8>::BoundBuffer<Tegra::MemoryManager> index_buffer = bind_cbuf(desc.index_cbuf_index, 1);
-                invalid_uniform_index = index_buffer.size < sizeof(u32) ||
-                    desc.index_cbuf_offset > index_buffer.size - sizeof(u32);
-                if (!invalid_uniform_index) {
-                    uniform_offset = index_buffer.Read(desc.index_cbuf_offset) << desc.index_shift;
-                }
-            }
-        }
-        DescriptorCbufReader<8>::BoundBuffer<Tegra::MemoryManager> secondary = primary;
-        bool has_secondary{};
-        u32 secondary_offset{};
-        if constexpr (requires { desc.has_secondary; }) {
-            if (desc.has_secondary) {
-                ASSERT(qmd.Enabled(desc.secondary_cbuf_index));
-                secondary = bind_cbuf(desc.secondary_cbuf_index, desc.count);
-                has_secondary = true;
-                secondary_offset = desc.secondary_cbuf_offset;
-            }
-        }
-        u32 extra_or{};
-        if constexpr (requires { desc.extra_terms; }) {
-            if (!desc.extra_terms.empty()) [[unlikely]] {
-                for (const Shader::TextureHandleTerm& term : desc.extra_terms) {
-                    ASSERT(qmd.Enabled(term.cbuf_index));
-                    const u32 word = bind_cbuf(term.cbuf_index, 1).Read(term.cbuf_offset);
-                    extra_or |= (word << term.shift_left) & term.mask;
-                }
-            }
-        }
-        return [=](u32 index) {
-            const u32 delta = index * desc.stride;
-            const u32 offset = desc.cbuf_offset + delta + uniform_offset;
-            if constexpr (requires { desc.has_index_cbuf; }) {
-                if (desc.has_index_cbuf &&
-                    (invalid_uniform_index || primary.size < sizeof(u32) ||
-                     offset > primary.size - sizeof(u32))) {
-                    return TexturePair(0, via_header_index);
-                }
-            }
-            const u32 raw = primary.Read(offset);
-            return TexturePair(Tegra::Texture::ComposeTextureHandle(
-                                   desc, raw, has_secondary ? secondary.Read(secondary_offset) : 0,
-                                   extra_or),
-                               via_header_index);
-        };
-    }};
     const auto add_image{[&](const auto& desc, bool blacklist) {
         if constexpr (requires { desc.is_direct; }) {
             if (desc.is_direct) {
@@ -270,22 +218,17 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
                 return;
             }
         }
-        const auto read_handle = prepare_handle(desc);
-        for (u32 index = 0; index < desc.count; ++index) {
-            const std::pair<u32, u32> handle{read_handle(index)};
-            views[view_index++] = {
-                .index = handle.first,
-                .blacklist = blacklist,
-                .id = {},
-            };
-        }
+        VideoCommon::Bindings::ForEachTextureHandle(
+            desc, bind_cbuf, via_header_index, [&](std::pair<u32, u32> handle) {
+                views[view_index++] = {
+                    .index = handle.first,
+                    .blacklist = blacklist,
+                    .id = {},
+                };
+            });
     }};
     for (const Shader::TextureBufferDescriptor& desc : info.texture_buffer_descriptors) {
-        if (desc.sources.empty())
-            add_image(desc, false);
-        else
-            for (const Shader::TextureHandleSource & source : desc.sources)
-                add_image(source, false);
+        add_image(desc, false);
     }
     for (const Shader::ImageBufferDescriptor& desc : info.image_buffer_descriptors) {
         add_image(desc, false);
@@ -295,24 +238,13 @@ void ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
             // The shader indexes the texture table itself. It comes from the texture cache.
             continue;
         }
-        const auto add_texture = [&](const auto & source) {
-            const auto read_handle = prepare_handle(source);
-            for (u32 index = 0; index < source.count; ++index)
-            {
-                const std::pair<u32, u32> handle{read_handle(index)};
+        VideoCommon::Bindings::ForEachTextureHandle(
+            desc, bind_cbuf, via_header_index, [&](std::pair<u32, u32> handle) {
                 views[view_index++] = {.index = handle.first, .depth_compare = desc.is_depth};
-
-                const VideoCommon::SamplerId sampler = memoize_samplers
-                                                           ? sampler_lookup->Get(handle.second, lookup_sampler)
-                                                           : lookup_sampler(handle.second);
-                samplers[sampler_index++] = sampler;
-            }
-        };
-        if (desc.sources.empty())
-            add_texture(desc);
-        else
-            for (const Shader::TextureHandleSource & source : desc.sources)
-                add_texture(source);
+                samplers[sampler_index++] = memoize_samplers
+                                                ? sampler_lookup->Get(handle.second, lookup_sampler)
+                                                : lookup_sampler(handle.second);
+            });
     }
     for (const Shader::ImageDescriptor & desc : info.image_descriptors)
     {

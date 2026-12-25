@@ -444,8 +444,8 @@ BufferCacheRuntime::BufferCacheRuntime(const Device& device_, MemoryAllocator& m
                                        GuestDescriptorQueue& guest_descriptor_queue_,
                                        ComputePassDescriptorQueue& compute_pass_descriptor_queue,
                                        DescriptorPool& descriptor_pool)
-    : device{device_}, memory_allocator{memory_allocator_}, scheduler{scheduler_},
-      staging_pool{staging_pool_}, guest_descriptor_queue{guest_descriptor_queue_},
+    : HostRuntimeCore{scheduler_, staging_pool_}, device{device_},
+      memory_allocator{memory_allocator_}, guest_descriptor_queue{guest_descriptor_queue_},
       quad_index_pass(device, scheduler, descriptor_pool, staging_pool,
                       compute_pass_descriptor_queue),
       readback_descriptor_queue{compute_pass_descriptor_queue},
@@ -490,14 +490,6 @@ bool BufferCacheRuntime::AllocatePrefetch(u32 size, u32& offset, u8*& pointer) {
 
 void BufferCacheRuntime::ReleasePrefetch(uint64_t position) {
     prefetch_ring.Release(position, scheduler.CurrentTick());
-}
-
-StagingBufferRef BufferCacheRuntime::UploadStagingBuffer(size_t size) {
-    return staging_pool.Request(size, MemoryUsage::Upload);
-}
-
-StagingBufferRef BufferCacheRuntime::DownloadStagingBuffer(size_t size, bool deferred) {
-    return staging_pool.Request(size, MemoryUsage::Download, deferred);
 }
 
 bool BufferCacheRuntime::CanDifferentialReadback(const Buffer& buffer,
@@ -555,11 +547,6 @@ bool BufferCacheRuntime::DifferentialReadback(Buffer& buffer, const StagingBuffe
         differential_readback_enabled = false;
         return false;
     }
-}
-
-void BufferCacheRuntime::FreeDeferredStagingBuffer(StagingBufferRef& ref) {
-    // The cache only frees readbacks it waited for and copied to guest memory.
-    staging_pool.FreeCompleted(ref);
 }
 
 BufferCacheRuntime::~BufferCacheRuntime() {
@@ -830,10 +817,6 @@ void BufferCacheRuntime::TickFrame(Common::SlotVector<Buffer>& slot_buffers) noe
     slot_buffers.ForEachOccupied([](Buffer& buffer) { buffer.ResetUsageTracking(); });
 }
 
-void BufferCacheRuntime::MarkHostWrite(const Buffer& buffer) {
-    scheduler.MarkBufferWrite(buffer.Handle());
-}
-
 VkBuffer BufferCacheRuntime::WriteTrackBitmap() {
     if (!write_track_bitmap) {
         constexpr u64 size = Shader::Backend::SPIRV::WRITE_TRACK_WORDS * sizeof(u32);
@@ -902,28 +885,6 @@ void BufferCacheRuntime::TrackedReadback(Buffer& buffer, const StagingBufferRef&
                                 flags.offset + flag_offset, flags.offset + flags.mapped_span.size(),
                                 Shader::Backend::SPIRV::WRITE_TRACK_WORDS * sizeof(u32),
                                 device_addr);
-}
-
-u64 BufferCacheRuntime::CurrentTick() const noexcept {
-    return scheduler.CurrentTick();
-}
-
-bool BufferCacheRuntime::IsFree(u64 tick) const noexcept {
-    return scheduler.IsFree(tick);
-}
-
-void BufferCacheRuntime::Wait(u64 tick) {
-    scheduler.Wait(tick);
-}
-
-void BufferCacheRuntime::Finish() {
-    scheduler.Finish();
-}
-
-bool BufferCacheRuntime::CanReorderUpload(const Buffer& buffer,
-                                          std::span<const VideoCommon::BufferCopy> copies) {
-    return !videoSettings.disable_buffer_reorder &&
-           VideoCommon::CanMoveUploadAhead(buffer, copies);
 }
 
 namespace {

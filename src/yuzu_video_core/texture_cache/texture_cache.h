@@ -144,7 +144,7 @@ void TextureCache<P>::DrainGCReadbacks()
             {
                 // RunGarbageCollector has already submitted these copies. Waiting for
                 // their ticks avoids submitting a fresh batch during destruction.
-                runtime.WaitReadback(readback.tick);
+                runtime.Wait(readback.tick);
                 runtime.FreeDeferredStagingBuffer(readback.map);
             }
         }
@@ -187,7 +187,7 @@ bool TextureCache<P>::QueueGCReadback(ImageId id)
         AsyncBuffer map = runtime.DownloadStagingBuffer(image.unswizzled_size_bytes, true);
         image.DownloadMemory(map, FullDownloadCopies(image.info));
         gc_readbacks.push_back({id, image.modification_tick, lru_cache.GetTick(image.lru_index),
-                                runtime.GetReadbackTick(), *address_space,
+                                runtime.CurrentTick(), *address_space,
                                 image.gpu_page_table_index, map});
         gc_readback_ids.insert(id);
         gc_readback_bytes += map.mapped_span.size_bytes();
@@ -208,7 +208,7 @@ void TextureCache<P>::PollGCReadbacks()
                 gc_readbacks.pop_front();
                 continue;
             }
-            if (!runtime.IsReadbackReady(readback.tick))
+            if (!runtime.IsFree(readback.tick))
             {
                 break;
             }
@@ -346,7 +346,7 @@ void TextureCache<P>::CancelGCReadback(ImageId id)
             }
             // The slot may be reused after DeleteImage. Complete its old copy
             // before freeing either its source image or its staging allocation.
-            runtime.WaitReadback(readback.tick);
+            runtime.Wait(readback.tick);
             gc_readback_bytes -= readback.map.mapped_span.size_bytes();
             runtime.FreeDeferredStagingBuffer(readback.map);
             readback.id = {};
@@ -552,7 +552,7 @@ void TextureCache<P>::RunGarbageCollector()
     {
         if (gc_readbacks.size() > queued_before)
         {
-            runtime.SubmitReadbacks();
+            runtime.Flush();
         }
     }
     // GC never reads the descriptor tables. Invalidate each channel's tables once,
@@ -1523,12 +1523,12 @@ void TextureCache<P>::MarkRenderTargetsWritten(u32 color_mask, bool depth)
 template <class P>
 void TextureCache<P>::MarkColorTargetCleared(size_t index)
 {
-    if constexpr (requires { runtime.GetReadbackTick(); })
+    if constexpr (requires { runtime.CurrentTick(); })
     {
         if (const ImageViewId view_id = render_targets.color_buffer_ids[index])
         {
             slot_images[slot_image_views[view_id].image_id].host_clear_tick =
-                runtime.GetReadbackTick();
+                runtime.CurrentTick();
         }
     }
 }
@@ -6380,9 +6380,9 @@ void TextureCache<P>::MarkModification(ImageBase & image, ImageId image_id,
                                  IsBoundRenderTarget(image_id), write,
                              videoSettings.resolution_info.active ? 0 : width);
     image.gpu_write_tick = modification_tick;
-    if constexpr (requires { runtime.GetReadbackTick(); })
+    if constexpr (requires { runtime.CurrentTick(); })
     {
-        image.host_write_tick = runtime.GetReadbackTick();
+        image.host_write_tick = runtime.CurrentTick();
     }
     NotifyNativeImageModification(image, image_id);
     UpdateNativeReadTracking(image, image_id);
@@ -6607,13 +6607,13 @@ void TextureCache<P>::SynchronizeAliases(ImageId image_id)
     // Sources that were only drawn to copy fine, so they don't pay for it.
     const auto copy_alias = [&](const AliasedImage * aliased) {
         if constexpr (requires {
-                          runtime.GetReadbackTick();
+                          runtime.CurrentTick();
                           runtime.NeedsAliasCopyThroughBuffer();
                           runtime.CopyImageThroughBuffer(image, image, aliased->copies);
                       })
         {
             Image & source = slot_images[aliased->id];
-            const u64 host_tick = runtime.GetReadbackTick();
+            const u64 host_tick = runtime.CurrentTick();
             if (source.host_clear_tick == host_tick && source.host_write_tick == host_tick &&
                 True(source.flags & ImageFlagBits::GpuModified) &&
                 runtime.NeedsAliasCopyThroughBuffer())

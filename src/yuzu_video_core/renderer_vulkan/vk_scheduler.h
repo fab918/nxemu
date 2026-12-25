@@ -24,10 +24,11 @@
 #include "yuzu_video_core/command_stream.h"
 #include "yuzu_video_core/ir/compute_batch_tracker.h"
 #include "yuzu_video_core/lock_order.h"
-#include "yuzu_video_core/renderer_vulkan/upload_order_tracker.h"
 #include "yuzu_video_core/renderer_vulkan/vk_master_semaphore.h"
 #include "yuzu_video_core/renderer_vulkan/vk_pass_counters.h"
+#include "yuzu_video_core/upload_order_tracker.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
+#include "yuzu_video_core/written_buffers.h"
 
 namespace VideoCommon {
 template <typename Trait>
@@ -147,11 +148,15 @@ public:
     void InvalidateState();
 
     /// Notes that commands recorded on the current execution context write to a buffer.
-    void MarkBufferWrite(VkBuffer buffer);
+    void MarkBufferWrite(VkBuffer buffer) {
+        written_buffers.Mark(buffer);
+    }
 
     /// Returns true when the current execution context writes to a buffer. Commands recorded on
     /// the upload buffer run before these writes and would read the previous contents.
-    [[nodiscard]] bool IsBufferWritten(VkBuffer buffer) const noexcept;
+    [[nodiscard]] bool IsBufferWritten(VkBuffer buffer) const noexcept {
+        return written_buffers.Contains(buffer);
+    }
 
     void MarkTransformFeedbackCountersWritten() noexcept {
         transform_feedback_counters_written = true;
@@ -467,7 +472,7 @@ private:
     /// Worker: true once current_upload_cmdbuf has begun for the current submission
     bool upload_cmdbuf_open = false;
     /// Worker: ranges written by the uploads of current_upload_cmdbuf
-    UploadOrderTracker<VkBuffer> upload_order;
+    VideoCommon::UploadOrderTracker<VkBuffer> upload_order;
 
     std::unique_ptr<CommandChunk> chunk;
     std::function<void()> on_submit;
@@ -490,8 +495,7 @@ private:
 
     std::unique_ptr<PendingComputeTracker> pending_compute;
 
-    std::vector<VkBuffer> written_buffers;
-    bool all_buffers_written = false;
+    VideoCommon::WrittenBuffers<VkBuffer> written_buffers;
 
     u32 num_renderpass_images = 0;
     bool transform_feedback_counters_written = false;

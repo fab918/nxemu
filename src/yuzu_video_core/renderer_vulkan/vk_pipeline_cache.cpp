@@ -2566,7 +2566,7 @@ bool PipelineCache::QueueGraphicsPipeline(const GraphicsPipelineCacheKey& key) {
         }
     }
     job->key = key;
-    if (HasUnknownSizes(key)) {
+    if (cbuf_size_dependencies.HasUnknown(key)) {
         pending_unknown_sizes.try_emplace(WithoutSizes(key), job);
     }
     pending_graphics.emplace(key, job);
@@ -2639,7 +2639,7 @@ void PipelineCache::FinishGraphicsPipeline(const GraphicsPipelineCacheKey& key) 
         if (pipeline) {
             GraphicsPipelineCacheKey normalized_key{key};
             NormalizeCbufSizes(normalized_key);
-            if (PublishNormalizedPipelineAlias(key, normalized_key, pipeline,
+            if (VideoCommon::PublishNormalizedPipelineAlias(key, normalized_key, pipeline,
                                                graphics_cache, hle_unreplaced_keys)) {
                 pipeline->SetSharedKey(normalized_key);
             }
@@ -2901,7 +2901,7 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipelineSlowPath() {
         // became narrower while it builds, after another pipeline translated the same shaders.
         if (const PendingGraphicsMap::iterator it = pending_unknown_sizes.find(WithoutSizes(graphics_key));
             it != pending_unknown_sizes.end() &&
-            (HasUnknownSizes(graphics_key) || Normalized(it->second->key) == graphics_key)) {
+            (cbuf_size_dependencies.HasUnknown(graphics_key) || Normalized(it->second->key) == graphics_key)) {
             const std::shared_ptr<PendingGraphicsPipeline> job = it->second;
             bool withdrawn{};
             if (!job->build.IsComplete() && ShouldWaitForAsyncPipeline()) {
@@ -2953,7 +2953,7 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipelineSlowPath() {
         if (graphics_key.state.app_stage == EngineHint::None) {
             GraphicsPipelineCacheKey twin = graphics_key;
             twin.state.app_stage.Assign(EngineHint::OnHLEMacro);
-            pipeline = FindUnreplacedPipelineAlias(twin, graphics_cache, hle_unreplaced_keys);
+            pipeline = VideoCommon::FindUnreplacedPipelineAlias(twin, graphics_cache, hle_unreplaced_keys);
             if (pipeline) {
                 pipeline->SetSharedKey(graphics_key);
             }
@@ -3010,7 +3010,7 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipelineSlowPath() {
         // must find this pipeline instead of building it again.
         GraphicsPipelineCacheKey normalized_key{graphics_key};
         NormalizeCbufSizes(normalized_key);
-        if (PublishNormalizedPipelineAlias(graphics_key, normalized_key, pipeline,
+        if (VideoCommon::PublishNormalizedPipelineAlias(graphics_key, normalized_key, pipeline,
                                            graphics_cache, hle_unreplaced_keys)) {
             pipeline->SetSharedKey(normalized_key);
         }
@@ -3024,16 +3024,8 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipelineSlowPath() {
 
 GraphicsPipelineCacheKey PipelineCache::WithoutSizes(GraphicsPipelineCacheKey key) {
     key.state.NormalizeInactiveFields();
-    for (std::array<u32, 18>& sizes : key.cbuf_sizes) {
-        sizes.fill(0);
-    }
-    key.texture_pool = {};
+    CbufSizeDependencies::ClearGraphicsSizes(key);
     return key;
-}
-
-bool PipelineCache::HasUnknownSizes(const GraphicsPipelineCacheKey& key) const {
-    return std::ranges::any_of(key.unique_hashes,
-                               [this](u64 hash) { return !cbuf_size_dependencies.IsKnown(hash); });
 }
 
 GraphicsPipelineCacheKey PipelineCache::Normalized(GraphicsPipelineCacheKey key) const {
@@ -3045,16 +3037,7 @@ void PipelineCache::NormalizeCbufSizes(GraphicsPipelineCacheKey& key) const {
     // Also canonicalize keys read from caches captured before inactive-state
     // normalization; the import and live paths must use the same identity.
     key.state.NormalizeInactiveFields();
-    for (size_t stage = 0; stage < key.cbuf_sizes.size(); ++stage) {
-        const u32 mask = cbuf_size_dependencies.Mask(key.unique_hashes[stage + 1]) |
-            (stage == 0 ? cbuf_size_dependencies.Mask(key.unique_hashes[0]) : 0);
-        CbufSizeDependencies::Normalize(key.cbuf_sizes[stage], mask);
-    }
-    if (std::ranges::none_of(key.unique_hashes, [this](u64 hash) {
-            return (cbuf_size_dependencies.Mask(hash) & VideoCommon::TEXTURE_POOL_SIZE_BIT) != 0;
-        })) {
-        key.texture_pool = {};
-    }
+    cbuf_size_dependencies.NormalizeGraphics(key);
 }
 
 GraphicsPipeline* PipelineCache::BuiltPipeline(GraphicsPipeline* pipeline) noexcept {
