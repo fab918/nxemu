@@ -6,9 +6,10 @@
 #include <limits>
 #include <span>
 
-#include "yuzu_common/common_types.h"
 #include "yuzu_video_core/host_runtime_core.h"
 #include "yuzu_video_core/staging_buffer_pool.h"
+#include <cstdint>
+#include <array>
 #include "yuzu_video_core/vulkan_common/vulkan_memory_allocator.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
@@ -20,10 +21,10 @@ class Scheduler;
 struct StagingBufferRef {
     VkBuffer buffer;
     VkDeviceSize offset;
-    std::span<u8> mapped_span;
+    std::span<uint8_t> mapped_span;
     MemoryUsage usage;
-    u32 log2_level;
-    u64 index;
+    uint32_t log2_level;
+    uint64_t index;
 };
 
 struct StagingBufferPoolTraits {
@@ -33,9 +34,9 @@ struct StagingBufferPoolTraits {
     using Scheduler = Vulkan::Scheduler;
     using Mutex = VideoCommon::NullMutex;
 
-    static constexpr u64 TICK_MARGIN = 0;
-    static constexpr u64 IDLE_FRAMES = 60;
-    static constexpr u64 LARGE_IDLE_FRAMES = 30;
+    static constexpr uint64_t TICK_MARGIN = 0;
+    static constexpr uint64_t IDLE_FRAMES = 60;
+    static constexpr uint64_t LARGE_IDLE_FRAMES = 30;
     static constexpr size_t MAX_FREES_PER_FRAME = std::numeric_limits<size_t>::max();
 };
 
@@ -54,11 +55,11 @@ public:
     }
 
 private:
-    [[nodiscard]] vk::Buffer Allocate(size_t bytes, MemoryUsage usage, std::span<u8>& mapped);
+    [[nodiscard]] vk::Buffer Allocate(size_t bytes, MemoryUsage usage, std::span<uint8_t>& mapped);
     void OnFree(vk::Buffer&) noexcept {}
     [[nodiscard]] static StagingBufferRef MakeRef(const vk::Buffer& buffer, size_t offset,
-                                                  std::span<u8> mapped_span, MemoryUsage usage,
-                                                  u32 log2_level, u64 index) noexcept {
+                                                  std::span<uint8_t> mapped_span, MemoryUsage usage,
+                                                  uint32_t log2_level, uint64_t index) noexcept {
         return {
             .buffer = *buffer,
             .offset = static_cast<VkDeviceSize>(offset),
@@ -73,7 +74,7 @@ private:
 
     const Device& device;
     MemoryAllocator& memory_allocator;
-    u64 buffer_index = 0;
+    uint64_t buffer_index = 0;
 };
 
 /// The classes that the runtimes of the buffer and the texture caches share

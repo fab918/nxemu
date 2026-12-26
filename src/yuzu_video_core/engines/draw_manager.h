@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #pragma once
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_video_core/engines/maxwell_3d.h"
 
 #include <vector>
@@ -14,9 +15,9 @@ class DrawManager {
 public:
     explicit DrawManager(Maxwell3D& maxwell3d);
 
-    void ProcessMethodCall(u32 method, u32 argument);
+    void ProcessMethodCall(uint32_t method, uint32_t argument);
 
-    void Clear(u32 layer_count);
+    void Clear(uint32_t layer_count);
 
     /// Draws the instances counted since the first one. Call it before something they must not
     /// see, and at the end of a macro.
@@ -24,13 +25,13 @@ public:
 
 private:
     using PrimitiveTopology = Maxwell3D::Regs::PrimitiveTopology;
-    enum class DrawMode : u32 { General = 0, Instance, InlineIndex };
+    enum class DrawMode : uint32_t { General = 0, Instance, InlineIndex };
 
     void DrawBegin();
-    void DrawEnd(u32 instance_count = 1, bool force_draw = false);
-    void DrawIndexSmall(u32 argument);
-    void DrawArrayInstanced(PrimitiveTopology topology, u32 first, u32 count, bool subsequent);
-    void DrawIndexed(PrimitiveTopology draw_topology, u32 first, u32 count, u32 instance_count);
+    void DrawEnd(uint32_t instance_count = 1, bool force_draw = false);
+    void DrawIndexSmall(uint32_t argument);
+    void DrawArrayInstanced(PrimitiveTopology topology, uint32_t first, uint32_t count, bool subsequent);
+    void DrawIndexed(PrimitiveTopology draw_topology, uint32_t first, uint32_t count, uint32_t instance_count);
 
     /// The topology of a draw, which a register can replace
     PrimitiveTopology Topology(PrimitiveTopology draw_topology) const;
@@ -39,7 +40,7 @@ private:
     PrimitiveTopology topology{};
     DrawMode draw_mode{};
     bool draw_indexed{};
-    u32 instance_count{};
-    std::vector<u32> inline_indices;
+    uint32_t instance_count{};
+    std::vector<uint32_t> inline_indices;
 };
 } // namespace Tegra::Engines

@@ -51,15 +51,15 @@ struct Recorder : TestRasterizer {
     struct Call {
         char kind; ///< d(raw), c(lear), q(uery), s(ync)
         DrawArgs args{};
-        std::vector<u8> indices;
+        std::vector<uint8_t> indices;
         CullFace cull{};
         ClearCommand clear{};
     };
     std::vector<Call> calls;
-    std::vector<std::pair<GPUVAddr, std::vector<u8>>> uploads;
+    std::vector<std::pair<GPUVAddr, std::vector<uint8_t>>> uploads;
     const Maxwell3D* engine{};
 
-    void Draw(bool is_indexed, u32 instance_count) override {
+    void Draw(bool is_indexed, uint32_t instance_count) override {
         const DrawBlocks& blocks = engine->IrFrontend().Blocks();
         const DrawCommand& command = blocks.command;
         Check(is_indexed == (command.args.indexed != 0) &&
@@ -79,7 +79,7 @@ struct Recorder : TestRasterizer {
         calls.push_back({'s'});
     }
     void AccelerateInlineToMemory(GPUVAddr address, size_t copy_size,
-                                  std::span<const u8> memory) override {
+                                  std::span<const uint8_t> memory) override {
         uploads.push_back({address, {memory.begin(), memory.begin() + copy_size}});
     }
 };
@@ -93,7 +93,7 @@ struct Engine {
         maxwell3d.BindRasterizer(&recorder);
         recorder.engine = &maxwell3d;
     }
-    void Write(u32 method, u32 value) {
+    void Write(uint32_t method, uint32_t value) {
         if (!maxwell3d.execution_mask[method]) {
             maxwell3d.method_sink.emplace_back(method, value);
             return;
@@ -110,11 +110,11 @@ struct Engine {
     void End() {
         Write(MAXWELL3D_REG_INDEX(draw.end), 0);
     }
-    void Vertices(u32 first, u32 count) {
+    void Vertices(uint32_t first, uint32_t count) {
         Write(MAXWELL3D_REG_INDEX(vertex_buffer.first), first);
         Write(MAXWELL3D_REG_INDEX(vertex_buffer.count), count);
     }
-    void Indices(u32 first, u32 count) {
+    void Indices(uint32_t first, uint32_t count) {
         Write(MAXWELL3D_REG_INDEX(index_buffer.first), first);
         Write(MAXWELL3D_REG_INDEX(index_buffer.count), count);
     }
@@ -134,7 +134,7 @@ void TestDraws() {
     e.Write(MAXWELL3D_REG_INDEX(index_buffer.start_addr_low), 0x4000);
     e.Write(MAXWELL3D_REG_INDEX(index_buffer.limit_addr_low), 0x4FFF);
     e.Write(MAXWELL3D_REG_INDEX(index_buffer.format),
-            static_cast<u32>(Regs::IndexFormat::UnsignedShort));
+            static_cast<uint32_t>(Regs::IndexFormat::UnsignedShort));
     e.Begin(Topo::Triangles);
     e.Vertices(3, 9);
     e.End();
@@ -186,16 +186,16 @@ void TestDraws() {
     calls = e.Run();
     Check(calls.size() == 2 && calls[0].args.count == 2 && calls[0].args.indexed == 1 &&
               calls[0].args.index_format == IndexFormat::U32 && calls[0].args.index_address == 0 &&
-              calls[0].indices == std::vector<u8>{4, 3, 2, 1, 9, 0, 0, 0},
+              calls[0].indices == std::vector<uint8_t>{4, 3, 2, 1, 9, 0, 0, 0},
           "inline indices");
     Check(calls.size() == 2 && calls[1].args.indexed == 0 && calls[1].indices.empty(),
           "inline indices outlived their draw");
 
     // A register replaces the topology
     e.Write(MAXWELL3D_REG_INDEX(primitive_topology_control),
-            static_cast<u32>(Regs::PrimitiveTopologyControl::UseSeparateState));
+            static_cast<uint32_t>(Regs::PrimitiveTopologyControl::UseSeparateState));
     e.Write(MAXWELL3D_REG_INDEX(topology_override),
-            static_cast<u32>(Regs::PrimitiveTopologyOverride::LineStrip));
+            static_cast<uint32_t>(Regs::PrimitiveTopologyOverride::LineStrip));
     e.Begin(Topo::Triangles);
     e.End();
     calls = e.Run();
@@ -205,9 +205,9 @@ void TestDraws() {
 void TestInstances() {
     Engine e;
     e.Vertices(0, 3);
-    const auto instances = [&e](u32 more) {
+    const auto instances = [&e](uint32_t more) {
         e.Begin(Topo::Triangles);
-        for (u32 i = 0; i < more; ++i) {
+        for (uint32_t i = 0; i < more; ++i) {
             e.Begin(Topo::Triangles, InstanceId::Subsequent);
             e.End();
         }
@@ -232,7 +232,7 @@ void TestInstances() {
     // They belong to the condition of their own draws
     instances(1);
     e.Write(MAXWELL3D_REG_INDEX(render_enable_override),
-            static_cast<u32>(Regs::RenderEnable::Override::NeverRender));
+            static_cast<uint32_t>(Regs::RenderEnable::Override::NeverRender));
     e.Begin(Topo::Triangles);
     e.End();
     e.Write(MAXWELL3D_REG_INDEX(clear_surface), 1);
@@ -240,7 +240,7 @@ void TestInstances() {
     Check(calls.size() == 1 && calls[0].args.instance_count == 2,
           "pending instances draw before the condition changes, and nothing after it");
     e.Write(MAXWELL3D_REG_INDEX(render_enable_override),
-            static_cast<u32>(Regs::RenderEnable::Override::AlwaysRender));
+            static_cast<uint32_t>(Regs::RenderEnable::Override::AlwaysRender));
     e.Begin(Topo::Triangles);
     e.End();
     Check(e.Run().size() == 1, "draws run again");
@@ -250,8 +250,8 @@ void TestInstances() {
     array.topology.Assign(Topo::Triangles);
     array.start.Assign(1);
     array.count.Assign(6);
-    e.Write(MAXWELL3D_REG_INDEX(vertex_array_instance_first), std::bit_cast<u32>(array));
-    e.Write(MAXWELL3D_REG_INDEX(vertex_array_instance_subsequent), std::bit_cast<u32>(array));
+    e.Write(MAXWELL3D_REG_INDEX(vertex_array_instance_first), std::bit_cast<uint32_t>(array));
+    e.Write(MAXWELL3D_REG_INDEX(vertex_array_instance_subsequent), std::bit_cast<uint32_t>(array));
     e.Begin(Topo::Triangles);
     calls = e.Run();
     Check(calls.size() == 2 && calls[0].args.base_instance == 0 && calls[1].args.base_instance == 1 &&
@@ -267,7 +267,7 @@ void TestStateOrder() {
     const std::array faces{Regs::CullFace::Front, Regs::CullFace::Back,
                            Regs::CullFace::FrontAndBack};
     for (const Regs::CullFace face : faces) {
-        e.Write(MAXWELL3D_REG_INDEX(gl_cull_face), static_cast<u32>(face));
+        e.Write(MAXWELL3D_REG_INDEX(gl_cull_face), static_cast<uint32_t>(face));
         e.Begin(Topo::Triangles);
         e.End();
         e.Write(MAXWELL3D_REG_INDEX(wait_for_idle), 0);
@@ -288,28 +288,28 @@ void TestMemoryWrites() {
     Engine e;
     constexpr GPUVAddr address = CopyFixture::Destination;
     e.Write(MAXWELL3D_REG_INDEX(const_buffer.size), 0x1000);
-    e.Write(MAXWELL3D_REG_INDEX(const_buffer.address_low), static_cast<u32>(address));
+    e.Write(MAXWELL3D_REG_INDEX(const_buffer.address_low), static_cast<uint32_t>(address));
     e.Write(MAXWELL3D_REG_INDEX(const_buffer.offset), 0x20);
-    const std::array<u32, 3> words{1, 2, 3};
+    const std::array<uint32_t, 3> words{1, 2, 3};
     e.maxwell3d.ConsumeSink();
     e.maxwell3d.CallMultiMethod(MAXWELL3D_REG_INDEX(const_buffer.buffer), words.data(), 3, 3);
     e.Write(MAXWELL3D_REG_INDEX(const_buffer.buffer), 4);
     e.Run();
-    std::array<u32, 4> data{};
+    std::array<uint32_t, 4> data{};
     e.memory.gpu.ReadBlockUnsafe(address + 0x20, data.data(), sizeof(data));
-    Check(data == std::array<u32, 4>{1, 2, 3, 4}, "constant buffer data");
+    Check(data == std::array<uint32_t, 4>{1, 2, 3, 4}, "constant buffer data");
 
     // The registers may change before the data of an upload is complete
     e.Write(MAXWELL3D_REG_INDEX(upload.line_length_in), 8);
     e.Write(MAXWELL3D_REG_INDEX(upload.line_count), 1);
-    e.Write(MAXWELL3D_REG_INDEX(upload.dest.address_low), static_cast<u32>(address) + 0x100);
+    e.Write(MAXWELL3D_REG_INDEX(upload.dest.address_low), static_cast<uint32_t>(address) + 0x100);
     e.Write(MAXWELL3D_REG_INDEX(launch_dma), 1);
     e.Write(MAXWELL3D_REG_INDEX(upload.dest.address_low), 0);
     e.Write(MAXWELL3D_REG_INDEX(inline_data), 21);
     e.Write(MAXWELL3D_REG_INDEX(inline_data), 22);
     e.Run();
     Check(e.recorder.uploads.size() == 1 && e.recorder.uploads[0].first == address + 0x100 &&
-              e.recorder.uploads[0].second == std::vector<u8>{21, 0, 0, 0, 22, 0, 0, 0},
+              e.recorder.uploads[0].second == std::vector<uint8_t>{21, 0, 0, 0, 22, 0, 0, 0},
           "inline upload");
 }
 } // namespace

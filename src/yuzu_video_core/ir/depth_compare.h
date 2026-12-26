@@ -35,8 +35,8 @@ constexpr float D24CompareOffset(const TargetsBlock& targets, const DepthStencil
 /// Depth bias units of a draw on a 24-bit guest buffer
 // TODO: find what the hardware does. Super Smash Bros. Ultimate looks wrong unless its bias all but
 // disappears, and no other game is known to need it. Factor from the yuzu project.
-constexpr float D24DepthBiasUnits(float units, u64 program_id) {
-    constexpr u64 SmashUltimate = 0x1006A800016E000ULL;
+constexpr float D24DepthBiasUnits(float units, uint64_t program_id) {
+    constexpr uint64_t SmashUltimate = 0x1006A800016E000ULL;
     if (program_id != SmashUltimate) {
         return units;
     }

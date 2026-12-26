@@ -8,7 +8,7 @@
 #include <unordered_map>
 #include <vector>
 #include "common/bit_field.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace VideoCapture {
 class StateAccess;
@@ -25,11 +25,11 @@ constexpr std::size_t NUM_MACRO_REGISTERS = 8;
 
 // The hardware MME's variable 32-bit shifts use the low five bits of the shift count.
 // This also matches the x64 JIT, where the host shift instruction masks CL automatically.
-constexpr u32 MaskShiftCount(u32 count) {
+constexpr uint32_t MaskShiftCount(uint32_t count) {
     return count & 31U;
 }
 
-enum class Operation : u32 {
+enum class Operation : uint32_t {
     ALU = 0,
     AddImmediate = 1,
     ExtractInsert = 2,
@@ -40,7 +40,7 @@ enum class Operation : u32 {
     Branch = 7,
 };
 
-enum class ALUOperation : u32 {
+enum class ALUOperation : uint32_t {
     Add = 0,
     AddWithCarry = 1,
     Subtract = 2,
@@ -53,7 +53,7 @@ enum class ALUOperation : u32 {
     Nand = 12
 };
 
-enum class ResultOperation : u32 {
+enum class ResultOperation : uint32_t {
     IgnoreAndFetch = 0,
     Move = 1,
     MoveAndSetMethod = 2,
@@ -64,45 +64,45 @@ enum class ResultOperation : u32 {
     MoveAndSetMethodSend = 7
 };
 
-enum class BranchCondition : u32 {
+enum class BranchCondition : uint32_t {
     Zero = 0,
     NotZero = 1,
 };
 
 union Opcode {
-    u32 raw;
+    uint32_t raw;
     BitField<0, 3, Operation> operation;
     BitField<4, 3, ResultOperation> result_operation;
     BitField<4, 1, BranchCondition> branch_condition;
     // If set on a branch, then the branch doesn't have a delay slot.
-    BitField<5, 1, u32> branch_annul;
-    BitField<7, 1, u32> is_exit;
-    BitField<8, 3, u32> dst;
-    BitField<11, 3, u32> src_a;
-    BitField<14, 3, u32> src_b;
+    BitField<5, 1, uint32_t> branch_annul;
+    BitField<7, 1, uint32_t> is_exit;
+    BitField<8, 3, uint32_t> dst;
+    BitField<11, 3, uint32_t> src_a;
+    BitField<14, 3, uint32_t> src_b;
     // The signed immediate overlaps the second source operand and the alu operation.
-    BitField<14, 18, s32> immediate;
+    BitField<14, 18, int32_t> immediate;
 
     BitField<17, 5, ALUOperation> alu_operation;
 
     // Bitfield instructions data
-    BitField<17, 5, u32> bf_src_bit;
-    BitField<22, 5, u32> bf_size;
-    BitField<27, 5, u32> bf_dst_bit;
+    BitField<17, 5, uint32_t> bf_src_bit;
+    BitField<22, 5, uint32_t> bf_size;
+    BitField<27, 5, uint32_t> bf_dst_bit;
 
-    u32 GetBitfieldMask() const {
-        return (u32{1} << bf_size) - 1;
+    uint32_t GetBitfieldMask() const {
+        return (uint32_t{1} << bf_size) - 1;
     }
 
-    s32 GetBranchTarget() const {
-        return static_cast<s32>(immediate * sizeof(u32));
+    int32_t GetBranchTarget() const {
+        return static_cast<int32_t>(immediate * sizeof(uint32_t));
     }
 };
 
 union MethodAddress {
-    u32 raw;
-    BitField<0, 12, u32> address;
-    BitField<12, 6, u32> increment;
+    uint32_t raw;
+    BitField<0, 12, uint32_t> address;
+    BitField<12, 6, uint32_t> increment;
 };
 
 } // namespace Macro
@@ -118,10 +118,10 @@ public:
      * @param parameters The parameters of the macro
      * @param method     The method to execute
      */
-    virtual void Execute(const std::vector<u32>& parameters, u32 method) = 0;
+    virtual void Execute(const std::vector<uint32_t>& parameters, uint32_t method) = 0;
 
     /// HLE macros only. Leaves the registers as the macro of the guest does: Execute only draws.
-    virtual void FrontEffects([[maybe_unused]] const std::vector<u32>& parameters) {}
+    virtual void FrontEffects([[maybe_unused]] const std::vector<uint32_t>& parameters) {}
 
     /// HLE macros only. True when FrontEffects needs the parameters refreshed from memory
     /// when they may have been written by the GPU.
@@ -137,7 +137,7 @@ public:
     }
 
     /// Passes every write Execute makes to Maxwell3D::FrontMemoryWrite, false when it can't name them
-    virtual bool FrontMemoryWrites([[maybe_unused]] const std::vector<u32>& parameters,
+    virtual bool FrontMemoryWrites([[maybe_unused]] const std::vector<uint32_t>& parameters,
                                    [[maybe_unused]] bool params_final) {
         return false;
     }
@@ -150,22 +150,22 @@ public:
     virtual ~MacroEngine();
 
     // Store the uploaded macro code to compile them when they're called.
-    void AddCode(u32 method, u32 data);
+    void AddCode(uint32_t method, uint32_t data);
 
     // Clear the code associated with a method.
-    void ClearCode(u32 method);
+    void ClearCode(uint32_t method);
 
     // Compiles the macro if its not in the cache, and executes the compiled macro
-    void Execute(u32 method, const std::vector<u32>& parameters);
+    void Execute(uint32_t method, const std::vector<uint32_t>& parameters);
 
 protected:
-    virtual std::unique_ptr<CachedMacro> Compile(const std::vector<u32>& code) = 0;
+    virtual std::unique_ptr<CachedMacro> Compile(const std::vector<uint32_t>& code) = 0;
 
 private:
     struct CacheInfo {
         std::unique_ptr<CachedMacro> lle_program{};
         std::unique_ptr<CachedMacro> hle_program{};
-        u64 hash{};
+        uint64_t hash{};
         bool has_hle_program{};
     };
 
@@ -177,9 +177,9 @@ private:
     };
     static constexpr std::size_t FAST_LOOKUP_SIZE = 0x2000;
 
-    std::unordered_map<u32, CacheInfo> macro_cache;
+    std::unordered_map<uint32_t, CacheInfo> macro_cache;
     std::vector<FastEntry> fast_lookup;
-    std::unordered_map<u32, std::vector<u32>> uploaded_macro_code;
+    std::unordered_map<uint32_t, std::vector<uint32_t>> uploaded_macro_code;
     std::unique_ptr<HLEMacro> hle_macros;
     Engines::Maxwell3D& maxwell3d;
 };

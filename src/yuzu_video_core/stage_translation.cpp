@@ -16,7 +16,7 @@ namespace VideoCommon {
 void TranslateGraphicsProgram(ShaderPools& pools, Shader::Environment& env,
                               const Shader::HostTranslateInfo& host_info,
                               GraphicsPrograms& programs, size_t index, bool uses_vertex_a) {
-    const u32 cfg_offset = static_cast<u32>(env.StartAddress() + sizeof(Shader::ProgramHeader));
+    const uint32_t cfg_offset = static_cast<uint32_t>(env.StartAddress() + sizeof(Shader::ProgramHeader));
     Shader::Maxwell::Flow::CFG cfg(env, pools.flow_block, cfg_offset, index == 0);
     Shader::IR::Program program =
         Shader::Maxwell::TranslateProgram(pools.inst, pools.block, env, cfg, host_info);
@@ -28,7 +28,7 @@ void TranslateGraphicsProgram(ShaderPools& pools, Shader::Environment& env,
 }
 
 std::optional<Shader::IR::Attribute> FoldLayerGeometry(
-    GraphicsPrograms& programs, const std::array<u64, Maxwell::MaxShaderProgram>& unique_hashes,
+    GraphicsPrograms& programs, const std::array<uint64_t, Maxwell::MaxShaderProgram>& unique_hashes,
     Maxwell::PrimitiveTopology topology) {
     constexpr size_t vertex = static_cast<size_t>(Maxwell::ShaderType::VertexB);
     constexpr size_t geometry = static_cast<size_t>(Maxwell::ShaderType::Geometry);
@@ -37,7 +37,7 @@ std::optional<Shader::IR::Attribute> FoldLayerGeometry(
         unique_hashes[static_cast<size_t>(Maxwell::ShaderType::Tessellation)] != 0) {
         return std::nullopt;
     }
-    const u32 input_vertices = Shader::InputTopologyVertices::vertices(ToInputTopology(topology));
+    const uint32_t input_vertices = Shader::InputTopologyVertices::vertices(ToInputTopology(topology));
     const std::optional<Shader::IR::Attribute> layer =
         Shader::Optimization::FindForwardedLayerAttribute(programs[geometry], input_vertices);
     if (layer) {

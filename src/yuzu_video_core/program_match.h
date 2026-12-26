@@ -9,7 +9,7 @@
 #include <span>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/shader_environment.h"
 
 namespace VideoCommon {
@@ -35,7 +35,7 @@ namespace VideoCommon {
 template <size_t NumPrograms>
 [[nodiscard]] bool MatchesLivePrograms(ShaderProfile::ProgramEquivalence& programs,
                                        std::span<const FileEnvironment> sources,
-                                       const std::array<u64, NumPrograms>& hashes,
+                                       const std::array<uint64_t, NumPrograms>& hashes,
                                        std::array<GraphicsEnvironment, NumPrograms>& live) {
     size_t index{};
     for (size_t slot = 0; slot < NumPrograms; ++slot) {
@@ -49,8 +49,8 @@ template <size_t NumPrograms>
 
 /// The stages of the programs of a draw as a mask. The first two programs are both vertex.
 template <size_t NumPrograms>
-[[nodiscard]] constexpr u32 GraphicsStageMask(const std::array<u64, NumPrograms>& hashes) noexcept {
-    u32 mask{};
+[[nodiscard]] constexpr uint32_t GraphicsStageMask(const std::array<uint64_t, NumPrograms>& hashes) noexcept {
+    uint32_t mask{};
     for (size_t index = 0; index < NumPrograms; ++index) {
         if (hashes[index] != 0) {
             mask |= 1U << (index == 0 ? 0 : index - 1);

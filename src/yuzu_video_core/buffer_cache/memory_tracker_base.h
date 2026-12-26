@@ -11,7 +11,9 @@
 #include <utility>
 
 #include "common/alignment.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <array>
+#include <cstdint>
 #include "yuzu_video_core/buffer_cache/word_manager.h"
 
 namespace VideoCommon {
@@ -32,19 +34,19 @@ public:
     ~MemoryTrackerBase() = default;
 
     /// Returns true if a region has been modified from the CPU
-    [[nodiscard]] bool IsRegionCpuModified(VAddr query_cpu_addr, u64 query_size) noexcept {
+    [[nodiscard]] bool IsRegionCpuModified(DAddr query_cpu_addr, uint64_t query_size) noexcept {
         return IteratePages<true>(
-            query_cpu_addr, query_size, [](Manager* manager, u64 offset, size_t size) {
+            query_cpu_addr, query_size, [](Manager* manager, uint64_t offset, size_t size) {
                 return manager->template IsRegionModified<Type::CPU>(offset, size);
             });
     }
 
     /// Returns true if any page in the region is CPU-modified or untracked (including unallocated
     /// managers). Never allocates new managers.
-    [[nodiscard]] bool HasCpuWork(VAddr query_cpu_addr, u64 query_size) const noexcept {
+    [[nodiscard]] bool HasCpuWork(DAddr query_cpu_addr, uint64_t query_size) const noexcept {
         std::size_t remaining_size{query_size};
         std::size_t page_index{query_cpu_addr >> HIGHER_PAGE_BITS};
-        u64 page_offset{query_cpu_addr & HIGHER_PAGE_MASK};
+        uint64_t page_offset{query_cpu_addr & HIGHER_PAGE_MASK};
         while (remaining_size > 0) {
             if (page_index >= NUM_HIGH_PAGES) {
                 // Past the tracked address space: nothing tracks it
@@ -64,34 +66,34 @@ public:
     }
 
     /// Returns true if a region has been marked as Preflushable
-    [[nodiscard]] bool IsRegionPreflushable(VAddr query_cpu_addr, u64 query_size) noexcept {
+    [[nodiscard]] bool IsRegionPreflushable(DAddr query_cpu_addr, uint64_t query_size) noexcept {
         return IteratePages<false>(
-            query_cpu_addr, query_size, [](Manager* manager, u64 offset, size_t size) {
+            query_cpu_addr, query_size, [](Manager* manager, uint64_t offset, size_t size) {
                 return manager->template IsRegionModified<Type::Preflushable>(offset, size);
             });
     }
 
     /// Mark region as CPU modified, notifying the device_tracker about this change
-    void MarkRegionAsCpuModified(VAddr dirty_cpu_addr, u64 query_size) {
+    void MarkRegionAsCpuModified(DAddr dirty_cpu_addr, uint64_t query_size) {
         IteratePages<true>(dirty_cpu_addr, query_size,
-                           [](Manager* manager, u64 offset, size_t size) {
+                           [](Manager* manager, uint64_t offset, size_t size) {
                                manager->template ChangeRegionState<Type::CPU, true>(
                                    manager->GetCpuAddr() + offset, size);
                            });
     }
 
-    void MarkRegionAsCpuModifiedKeepTracking(VAddr dirty_cpu_addr, u64 query_size) {
+    void MarkRegionAsCpuModifiedKeepTracking(DAddr dirty_cpu_addr, uint64_t query_size) {
         IteratePages<true>(dirty_cpu_addr, query_size,
-                           [](Manager* manager, u64 offset, size_t size) {
+                           [](Manager* manager, uint64_t offset, size_t size) {
                                manager->MarkCpuModifiedKeepTracking(
                                    manager->GetCpuAddr() + offset, size);
                            });
     }
 
     /// Mark region as Preflushable
-    void MarkRegionAsPreflushable(VAddr dirty_cpu_addr, u64 query_size) noexcept {
+    void MarkRegionAsPreflushable(DAddr dirty_cpu_addr, uint64_t query_size) noexcept {
         IteratePages<true>(dirty_cpu_addr, query_size,
-                           [](Manager* manager, u64 offset, size_t size) {
+                           [](Manager* manager, uint64_t offset, size_t size) {
                                manager->template ChangeRegionState<Type::Preflushable, true>(
                                    manager->GetCpuAddr() + offset, size);
                            });
@@ -99,9 +101,9 @@ public:
 
     /// Call 'func' for each CPU modified range and unmark those pages as CPU modified
     template <typename Func>
-    void ForEachUploadRange(VAddr query_cpu_range, u64 query_size, Func&& func) {
+    void ForEachUploadRange(DAddr query_cpu_range, uint64_t query_size, Func&& func) {
         IteratePages<true>(query_cpu_range, query_size,
-                           [&func](Manager* manager, u64 offset, size_t size) {
+                           [&func](Manager* manager, uint64_t offset, size_t size) {
                                manager->ForEachUploadRange(
                                    manager->GetCpuAddr() + offset, size, func);
                            });
@@ -109,9 +111,9 @@ public:
 
     /// Call 'func' for each range of pages the guest has not written since their last upload
     template <typename Func>
-    void ForEachTrackedRange(VAddr query_cpu_range, u64 query_size, Func&& func) {
+    void ForEachTrackedRange(DAddr query_cpu_range, uint64_t query_size, Func&& func) {
         IteratePages<false>(query_cpu_range, query_size,
-                            [&func](Manager* manager, u64 offset, size_t size) {
+                            [&func](Manager* manager, uint64_t offset, size_t size) {
                                 manager->ForEachTrackedRange(manager->GetCpuAddr() + offset, size,
                                                              func);
                             });
@@ -119,12 +121,12 @@ public:
 
 private:
     template <bool create_region_on_fail, typename Func>
-    bool IteratePages(VAddr cpu_address, size_t size, Func&& func) {
-        using FuncReturn = typename std::invoke_result<Func, Manager*, u64, size_t>::type;
+    bool IteratePages(DAddr cpu_address, size_t size, Func&& func) {
+        using FuncReturn = typename std::invoke_result<Func, Manager*, uint64_t, size_t>::type;
         static constexpr bool BOOL_BREAK = std::is_same_v<FuncReturn, bool>;
         std::size_t remaining_size{size};
         std::size_t page_index{cpu_address >> HIGHER_PAGE_BITS};
-        u64 page_offset{cpu_address & HIGHER_PAGE_MASK};
+        uint64_t page_offset{cpu_address & HIGHER_PAGE_MASK};
         while (remaining_size > 0) {
             const std::size_t copy_amount{
                 std::min<std::size_t>(HIGHER_PAGE_SIZE - page_offset, remaining_size)};
@@ -156,11 +158,11 @@ private:
     }
 
     void CreateRegion(std::size_t page_index) {
-        const VAddr base_cpu_addr = page_index << HIGHER_PAGE_BITS;
+        const DAddr base_cpu_addr = page_index << HIGHER_PAGE_BITS;
         top_tier[page_index] = GetNewManager(base_cpu_addr);
     }
 
-    Manager* GetNewManager(VAddr base_cpu_address) {
+    Manager* GetNewManager(DAddr base_cpu_address) {
         const auto on_return = [&] {
             Manager* new_manager = free_managers.front();
             new_manager->SetCpuAddress(base_cpu_address);

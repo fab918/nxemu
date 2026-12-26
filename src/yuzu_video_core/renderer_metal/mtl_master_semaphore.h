@@ -13,8 +13,8 @@
 #include <vector>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/common_types.h"
 #include "yuzu_video_core/gpu_ticks.h"
+#include <cstdint>
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 
 namespace Metal {
@@ -24,19 +24,19 @@ class Device;
 /// What a submission held, so a fault report can say what it was writing into
 /// and not just that one happened.
 struct SubmissionContents {
-    u32 render_encoders{};
-    u32 compute_encoders{};
-    u32 blit_encoders{};
+    uint32_t render_encoders{};
+    uint32_t compute_encoders{};
+    uint32_t blit_encoders{};
 
     /// Largest render target the submission wrote, standing in for its most
     /// expensive pass. We get no per-encoder timing, MTL4 counter heaps fault on
     /// AGX G13. Width is zero if it opened no render encoder, formats are
     /// MTL::PixelFormat values.
-    u32 pass_width{};
-    u32 pass_height{};
-    u32 pass_samples{1};
-    u32 color_format{};
-    u32 depth_format{};
+    uint32_t pass_width{};
+    uint32_t pass_height{};
+    uint32_t pass_samples{1};
+    uint32_t color_format{};
+    uint32_t depth_format{};
 };
 
 /// One-line description of the render target in @p contents, e.g.
@@ -56,7 +56,7 @@ public:
 
     /// How many submissions the GPU watchdog has killed. Each one discarded the
     /// work it held, so the frame is torn as well as late.
-    [[nodiscard]] u32 TimeoutCount() const noexcept {
+    [[nodiscard]] uint32_t TimeoutCount() const noexcept {
         return timeouts.load(std::memory_order_relaxed);
     }
 
@@ -88,7 +88,7 @@ public:
     /// queue when it is deep. That is submission pressure, so the submitter drains
     /// instead of piling more work on.
     [[nodiscard]] bool ConsumeNewFault() noexcept {
-        const u32 seen = faults.load(std::memory_order_acquire);
+        const uint32_t seen = faults.load(std::memory_order_acquire);
         return acknowledged_faults.exchange(seen, std::memory_order_acq_rel) != seen;
     }
 
@@ -97,18 +97,18 @@ public:
     void Refresh();
 
     /// Blocks until the GPU reaches @p tick.
-    void Wait(u64 tick);
+    void Wait(uint64_t tick);
 
     /// Blocks up to @p timeout until the GPU reaches @p tick. Returns true if @p tick
     /// has completed, false on timeout.
-    [[nodiscard]] bool WaitFor(u64 tick, std::chrono::milliseconds timeout);
+    [[nodiscard]] bool WaitFor(uint64_t tick, std::chrono::milliseconds timeout);
 
     /// Closes @p command_buffer, commits it (optionally preceded by @p upload_buffer
     /// in the same queue commit), and signals @p host_tick after it.
     /// @p carried_tick is a tick that never got a command buffer of its own and
     /// must be signalled along with this one; zero when there is none.
     void SignalAndCommitMTL4(MTL4::CommandQueue* queue, MTL4::CommandBuffer* command_buffer,
-                             u64 host_tick, u64 carried_tick = 0, SubmissionContents contents = {},
+                             uint64_t host_tick, uint64_t carried_tick = 0, SubmissionContents contents = {},
                              MTL4::CommandBuffer* upload_buffer = nullptr);
 
     [[nodiscard]] MTL::SharedEvent* GetEvent() const noexcept {
@@ -119,25 +119,25 @@ private:
     /// Monotonically raises gpu_tick to @p value. Concurrent Refresh() calls
     /// from different threads can observe values out of order, so never let it
     /// move backwards.
-    void AdvanceGpuTick(u64 value) noexcept;
+    void AdvanceGpuTick(uint64_t value) noexcept;
 
     Owned<MTL::SharedEvent> event;
 
     std::function<void()> on_stall;   ///< See SetStallHandler.
-    std::atomic<u32> timeouts{0};     ///< Submissions the GPU watchdog killed.
-    std::atomic<u32> faults{0};       ///< Submissions killed by a GPU page fault.
+    std::atomic<uint32_t> timeouts{0};     ///< Submissions the GPU watchdog killed.
+    std::atomic<uint32_t> faults{0};       ///< Submissions killed by a GPU page fault.
     /// Faults the submitter has already reacted to; see ConsumeNewFault.
-    std::atomic<u32> acknowledged_faults{0};
+    std::atomic<uint32_t> acknowledged_faults{0};
     /// Consecutive submissions the queue refused outright. Reset by any
     /// submission that runs, so a lone fault does not trip recovery.
-    std::atomic<u32> ignored_streak{0};
+    std::atomic<uint32_t> ignored_streak{0};
     /// Low enough to rebuild a frame or two after the queue gives up. A burst of
     /// neighbours killed by one fault will not qualify, those arrive together and
     /// are followed by submissions that run.
-    static constexpr u32 DEAD_QUEUE_STREAK = 16;
+    static constexpr uint32_t DEAD_QUEUE_STREAK = 16;
     std::mutex callback_mutex;
     std::condition_variable callback_cv;
-    std::atomic<u32> pending_callbacks{0}; ///< In-flight MTL4 commit feedback handlers.
+    std::atomic<uint32_t> pending_callbacks{0}; ///< In-flight MTL4 commit feedback handlers.
     std::atomic<bool> shutting_down{false};
 };
 

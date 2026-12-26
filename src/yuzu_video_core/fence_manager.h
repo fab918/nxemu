@@ -13,9 +13,9 @@
 #include <thread>
 #include <utility>
 
-#include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/fence_profile.h"
+#include <cstdint>
 #include "yuzu_video_core/parallel_readback_copy.h"
 #include "common/scope_exit.h"
 #include "common/thread.h"
@@ -42,7 +42,7 @@ class FenceManager {
 
     /// A stub covers no GPU work: it only keeps its place in the order.
     struct Fence {
-        u64 tick{};
+        uint64_t tick{};
         bool is_stub{true};
     };
 
@@ -56,7 +56,11 @@ public:
           fence_thread{[this](std::stop_token token) { ReleaseThreadFunc(token); }} {}
 
     ~FenceManager() {
-        fence_thread.request_stop();
+        {
+            // Under the lock, or the thread can miss it between its check and its wait.
+            std::scoped_lock lock(guard);
+            fence_thread.request_stop();
+        }
         cv.notify_all();
         fence_thread.join();
     }
@@ -113,13 +117,13 @@ public:
         (void)SubmitFence(std::move(func), true, true, nullptr);
     }
 
-    void SignalSyncPoint(u32 value) {
+    void SignalSyncPoint(uint32_t value) {
         syncpoint_manager.IncrementGuest(value);
         std::function<void()> func([this, value] { syncpoint_manager.IncrementHost(value); });
         SignalFence(std::move(func));
     }
 
-    void SignalSyncPointPassedAtDecode(u32 value) {
+    void SignalSyncPointPassedAtDecode(uint32_t value) {
         syncpoint_manager.IncrementGuest(value);
         std::function<void()> func([this, value] { syncpoint_manager.IncrementCompleted(value); });
         SignalFence(std::move(func));

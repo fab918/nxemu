@@ -5,7 +5,8 @@
 
 // What draws and dispatches share to bind the resources of a shader
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
+#include <array>
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/renderer_metal/mtl_texture_cache.h"
 #include "yuzu_video_core/shader_resources.h"

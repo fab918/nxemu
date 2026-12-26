@@ -138,7 +138,7 @@ void SetPreviousStage(Shader::RuntimeInfo& info, const Shader::IR::Program* prev
     }
 }
 
-void SetInputAttachments(Shader::IR::Program& program, u32 mask) {
+void SetInputAttachments(Shader::IR::Program& program, uint32_t mask) {
     program.info.input_attachment_mask = mask;
     if (mask != 0) {
         return;

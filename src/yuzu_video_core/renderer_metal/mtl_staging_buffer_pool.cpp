@@ -4,7 +4,7 @@
 #include <utility>
 
 #include "common/literals.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
@@ -36,8 +36,8 @@ StagingBufferPool::StagingBufferPool(const Device& device_, MemoryAllocator& mem
         throw Exception("Failed to allocate the staging stream buffer");
     }
     buffer->setLabel(MTLSTR("nxemu stream buffer"));
-    const u64 gpu_address = buffer->gpuAddress();
-    const std::span<u8> mapped = MemoryAllocator::Map(buffer.get());
+    const uint64_t gpu_address = buffer->gpuAddress();
+    const std::span<uint8_t> mapped = MemoryAllocator::Map(buffer.get());
     if (mapped.empty()) {
         throw Exception("Staging stream buffer is not host visible");
     }
@@ -47,7 +47,7 @@ StagingBufferPool::StagingBufferPool(const Device& device_, MemoryAllocator& mem
 StagingBufferPool::~StagingBufferPool() = default;
 
 StagingBuffer StagingBufferPool::Allocate(size_t bytes, MemoryUsage usage,
-                                          std::span<u8>& mapped) {
+                                          std::span<uint8_t>& mapped) {
     Owned<MTL::Buffer> buffer = memory_allocator.CreateBuffer(bytes, usage);
     if (!buffer) {
         return {};
@@ -60,7 +60,7 @@ StagingBuffer StagingBufferPool::Allocate(size_t bytes, MemoryUsage usage,
         // Upload and Download buffers must be host visible or they are useless.
         throw Exception("Staging buffer is not host visible");
     }
-    const u64 gpu_address = buffer->gpuAddress();
+    const uint64_t gpu_address = buffer->gpuAddress();
     return {std::move(buffer), gpu_address};
 }
 
@@ -72,7 +72,7 @@ void StagingBufferPool::OnFree(StagingBuffer& buffer) {
 
 void StagingBufferPool::ThrowOutOfMemory(size_t size, MemoryUsage usage) {
     LOG_CRITICAL(Render_Metal, "No memory for a {} byte staging buffer (usage {})", size,
-                 static_cast<u32>(usage));
+                 static_cast<uint32_t>(usage));
     throw Exception("Failed to allocate a staging buffer");
 }
 

@@ -9,7 +9,7 @@ using VideoCommon::IR::DrawArgs;
 
 DrawManager::DrawManager(Maxwell3D& maxwell3d_) : maxwell3d(maxwell3d_) {}
 
-void DrawManager::ProcessMethodCall(u32 method, u32 argument) {
+void DrawManager::ProcessMethodCall(uint32_t method, uint32_t argument) {
     const Maxwell3D::Regs& regs{maxwell3d.front_regs};
     switch (method) {
     case MAXWELL3D_REG_INDEX(clear_surface):
@@ -63,7 +63,7 @@ void DrawManager::ProcessMethodCall(u32 method, u32 argument) {
     }
 }
 
-void DrawManager::Clear(u32 layer_count) {
+void DrawManager::Clear(uint32_t layer_count) {
     // The clear must not erase before them what the pending instances draw
     DrawDeferred();
     maxwell3d.FrontClear(layer_count);
@@ -77,13 +77,13 @@ void DrawManager::DrawDeferred() {
     instance_count = 0;
 }
 
-void DrawManager::DrawArrayInstanced(PrimitiveTopology draw_topology, u32 first, u32 count,
+void DrawManager::DrawArrayInstanced(PrimitiveTopology draw_topology, uint32_t first, uint32_t count,
                                      bool subsequent) {
     topology = draw_topology;
     if (!subsequent) {
         instance_count = 1;
     }
-    const u32 base_instance = instance_count - 1;
+    const uint32_t base_instance = instance_count - 1;
     // Each method draws its instance here; the count only numbers the next one. Staying in the
     // Instance mode would have the next draw.begin, or a method that ends an instance loop, draw
     // the array again through DrawDeferred.
@@ -106,7 +106,7 @@ void DrawManager::DrawBegin() {
     topology = regs.draw.topology;
 }
 
-void DrawManager::DrawEnd(u32 instances, bool force_draw) {
+void DrawManager::DrawEnd(uint32_t instances, bool force_draw) {
     const Maxwell3D::Regs& regs{maxwell3d.front_regs};
     switch (draw_mode) {
     case DrawMode::Instance:
@@ -127,7 +127,7 @@ void DrawManager::DrawEnd(u32 instances, bool force_draw) {
     case DrawMode::InlineIndex: {
         DrawArgs args = VideoCommon::IR::LowerIndexedDraw(
             Topology(topology), regs.index_buffer, regs.index_buffer.first,
-            static_cast<u32>(inline_indices.size()), regs.global_base_vertex_index,
+            static_cast<uint32_t>(inline_indices.size()), regs.global_base_vertex_index,
             regs.global_base_instance_index, instances);
         args.index_format = VideoCommon::IR::IndexFormat::U32;
         if (!inline_indices.empty()) {
@@ -141,14 +141,14 @@ void DrawManager::DrawEnd(u32 instances, bool force_draw) {
     }
 }
 
-void DrawManager::DrawIndexSmall(u32 argument) {
+void DrawManager::DrawIndexSmall(uint32_t argument) {
     const Maxwell3D::Regs::IndexBufferSmall small{argument};
     topology = small.topology;
     DrawIndexed(topology, small.first, small.count, 1);
 }
 
-void DrawManager::DrawIndexed(PrimitiveTopology draw_topology, u32 first, u32 count,
-                              u32 instances) {
+void DrawManager::DrawIndexed(PrimitiveTopology draw_topology, uint32_t first, uint32_t count,
+                              uint32_t instances) {
     const Maxwell3D::Regs& regs{maxwell3d.front_regs};
     maxwell3d.FrontDraw(VideoCommon::IR::LowerIndexedDraw(
         Topology(draw_topology), regs.index_buffer, first, count, regs.global_base_vertex_index,

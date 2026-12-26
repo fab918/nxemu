@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include <cstdint>
 #include <cassert>
 #include <chrono>
 #include <cstdio>
@@ -66,8 +67,8 @@ struct Cache {
 // Base of the manager, so it outlives the fence thread that waits on it.
 struct Scheduler {
     void SignalGpu() { ready.store(true, std::memory_order_release); ready.notify_all(); }
-    u64 SubmitForFence() { return ++host_fences; }
-    void Wait(u64 tick) {
+    uint64_t SubmitForFence() { return ++host_fences; }
+    void Wait(uint64_t tick) {
         assert(tick != 0 && tick <= host_fences);
         ++waits;
         if (on_wait) on_wait();

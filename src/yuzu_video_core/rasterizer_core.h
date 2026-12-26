@@ -9,7 +9,8 @@
 #include <utility>
 
 #include "common/alignment.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
@@ -34,8 +35,8 @@ struct DrawTextureRegions {
           src{{Scale(command.src_x0, src_rescaled), Scale(command.src_y0, src_rescaled)},
               {Scale(command.src_x1, src_rescaled), Scale(command.src_y1, src_rescaled)}} {}
 
-    [[nodiscard]] static s32 Scale(f32 value, bool rescaled) {
-        const s32 size = static_cast<s32>(value);
+    [[nodiscard]] static int32_t Scale(float value, bool rescaled) {
+        const int32_t size = static_cast<int32_t>(value);
         return rescaled ? videoSettings.resolution_info.ScaleUp(size) : size;
     }
 
@@ -60,8 +61,8 @@ class RasterizerCore : public VideoCore::RasterizerInterface,
                        protected ChannelSetupCaches<ChannelInfo> {
 public:
     struct FrameDraws {
-        u32 total{};
-        u32 skipped{};             ///< Skipped while their pipeline compiles
+        uint32_t total{};
+        uint32_t skipped{};             ///< Skipped while their pipeline compiles
         bool new_render_targets{}; ///< Some image was drawn to for the first time
     };
     /// Returns the draws since the previous call
@@ -77,42 +78,42 @@ public:
 
     // Uniform buffers
 
-    void BindGraphicsUniformBuffer(size_t stage, u32 index, GPUVAddr gpu_addr, u32 size) override {
+    void BindGraphicsUniformBuffer(size_t stage, uint32_t index, GPUVAddr gpu_addr, uint32_t size) override {
         Self().Buffers().BindGraphicsUniformBuffer(stage, index, gpu_addr, size);
     }
 
-    void DisableGraphicsUniformBuffer(size_t stage, u32 index) override {
+    void DisableGraphicsUniformBuffer(size_t stage, uint32_t index) override {
         Self().Buffers().DisableGraphicsUniformBuffer(stage, index);
     }
 
-    bool PrefetchUniform(size_t stage, u32 index, DAddr device_addr, u32 max_size,
+    bool PrefetchUniform(size_t stage, uint32_t index, DAddr device_addr, uint32_t max_size,
                          UniformPrefetch& prefetch) override {
         return Self().Buffers().PrefetchUniform(stage, index, device_addr, max_size, prefetch);
     }
 
-    u64 UniformPrefetchPosition() override {
+    uint64_t UniformPrefetchPosition() override {
         return Self().Buffers().UniformPrefetchPosition();
     }
 
-    void ApplyUniformPrefetch(size_t stage, u32 index, const UniformPrefetch& prefetch) override {
+    void ApplyUniformPrefetch(size_t stage, uint32_t index, const UniformPrefetch& prefetch) override {
         Self().Buffers().ApplyUniformPrefetch(stage, index, prefetch);
     }
 
-    void ResetUniformPrefetch(u64 position) override {
+    void ResetUniformPrefetch(uint64_t position) override {
         Self().Buffers().ResetUniformPrefetch(position);
     }
 
     // Reads of guest memory
 
-    void FlushRegion(DAddr addr, u64 size, CacheType which = CacheType::All) override {
+    void FlushRegion(DAddr addr, uint64_t size, CacheType which = CacheType::All) override {
         FlushCaches(addr, size, which, false);
     }
 
-    void FlushNativeRegion(DAddr addr, u64 size) override {
+    void FlushNativeRegion(DAddr addr, uint64_t size) override {
         FlushCaches(addr, size, CacheType::All, true);
     }
 
-    bool MustFlushRegion(DAddr addr, u64 size, CacheType which = CacheType::All) override {
+    bool MustFlushRegion(DAddr addr, uint64_t size, CacheType which = CacheType::All) override {
         which = Self().DeviceMemory().FilterFlushCaches(addr, size, which);
         if (True(which & CacheType::BufferCache) &&
             Self().Buffers().MayHaveGpuWrites(addr, size)) {
@@ -136,7 +137,7 @@ public:
         return false;
     }
 
-    RasterizerDownloadArea GetFlushArea(DAddr addr, u64 size) override {
+    RasterizerDownloadArea GetFlushArea(DAddr addr, uint64_t size) override {
         if (True(Self().DeviceMemory().FilterFlushCaches(addr, size, CacheType::TextureCache))) {
             std::scoped_lock lock{Self().Textures().mutex};
             if (const std::optional<RasterizerDownloadArea> area =
@@ -158,12 +159,12 @@ public:
         };
     }
 
-    bool MayFlushSharedPage(DAddr addr, u64 size) override {
+    bool MayFlushSharedPage(DAddr addr, uint64_t size) override {
         return Self().Buffers().MayHaveGpuWrites(addr, size) ||
                Self().Textures().MayHaveUnpublishedReadImage(addr, size);
     }
 
-    VideoCore::SharedPageAccess ObserveSharedPage(DAddr addr, u64 size) override {
+    VideoCore::SharedPageAccess ObserveSharedPage(DAddr addr, uint64_t size) override {
         bool deferred = false;
         {
             std::scoped_lock lock{Self().Buffers().mutex};
@@ -185,15 +186,15 @@ public:
                         : VideoCore::SharedPageAccess::Current;
     }
 
-    bool MayHaveComputeWrites(DAddr addr, u64 size) override {
+    bool MayHaveComputeWrites(DAddr addr, uint64_t size) override {
         return Self().CoherenceManager().MayHaveComputeWrites(addr, size);
     }
 
-    u64 ComputeWriteEpoch() override {
+    uint64_t ComputeWriteEpoch() override {
         return Self().CoherenceManager().ComputeWriteEpoch();
     }
 
-    bool AwaitsProtectedDownload(DAddr addr, u64 size) override {
+    bool AwaitsProtectedDownload(DAddr addr, uint64_t size) override {
         return ((!Settings::IsReadbackWaitSkipped() ||
                  Self().Buffers().HasReadCachedProtectedDownloads()) &&
                 Self().Buffers().AwaitsProtectedDownload(addr, size)) ||
@@ -205,12 +206,12 @@ public:
                Self().Textures().HasReadCachedProtectedDownloads();
     }
 
-    void WaitProtectedBufferDownloads(DAddr addr, u64 size) override {
+    void WaitProtectedBufferDownloads(DAddr addr, uint64_t size) override {
         Self().Buffers().WaitProtectedDownload(addr, size);
         Self().Textures().WaitProtectedDownload(addr, size);
     }
 
-    bool IsReadCachedOnlyForQueryResults(DAddr addr, u64 size) const override {
+    bool IsReadCachedOnlyForQueryResults(DAddr addr, uint64_t size) const override {
         // Other caches may track the page, but none needs a download on a CPU read
         const DAddr end = addr + size;
         for (DAddr page = Common::AlignDown(addr, Core::DEVICE_PAGESIZE); page < end;
@@ -244,9 +245,16 @@ public:
                !Self().Buffers().HasUnprotectedDownloads();
     }
 
+    void DiscardReadbacksForEarlySignal(DAddr addr, uint64_t size) override {
+        std::scoped_lock lock{Self().Buffers().mutex};
+        if (Self().Buffers().IsRegionGpuModified(addr, size)) {
+            Self().Buffers().EngineWriteMemory(addr, size);
+        }
+    }
+
     // Writes to guest memory
 
-    void InvalidateRegion(DAddr addr, u64 size, CacheType which = CacheType::All) override {
+    void InvalidateRegion(DAddr addr, uint64_t size, CacheType which = CacheType::All) override {
         if (addr == 0 || size == 0) {
             return;
         }
@@ -276,7 +284,7 @@ public:
     }
 
     void AccelerateInlineToMemory(GPUVAddr address, size_t copy_size,
-                                  std::span<const u8> memory) override {
+                                  std::span<const uint8_t> memory) override {
         Coherence::Manager& coherence = Self().CoherenceManager();
         Coherence::ScopedDependencyCommand dep_cmd;
         if (coherence.DependenciesEnabled() && gpu_memory) [[unlikely]] {
@@ -311,7 +319,7 @@ public:
         Self().DropQueryResults(*cpu_addr, copy_size);
     }
 
-    bool OnCPUWrite(DAddr addr, u64 size) override {
+    bool OnCPUWrite(DAddr addr, uint64_t size) override {
         if (addr == 0 || size == 0) {
             return false;
         }
@@ -340,7 +348,7 @@ public:
         return false;
     }
 
-    void OnCacheInvalidation(DAddr addr, u64 size) override {
+    void OnCacheInvalidation(DAddr addr, uint64_t size) override {
         if (addr == 0 || size == 0) {
             return;
         }
@@ -355,7 +363,7 @@ public:
         Self().Pipelines().InvalidateRegion(addr, size);
     }
 
-    void OnCoarseCacheInvalidation(DAddr addr, u64 size) override {
+    void OnCoarseCacheInvalidation(DAddr addr, uint64_t size) override {
         if (addr == 0 || size == 0) {
             return;
         }
@@ -372,7 +380,7 @@ public:
         Self().Pipelines().InvalidateRegion(addr, size);
     }
 
-    u64 OnCacheInvalidationAhead(DAddr addr, u64 size) override {
+    uint64_t OnCacheInvalidationAhead(DAddr addr, uint64_t size) override {
         if (addr == 0 || size == 0) {
             return 0;
         }
@@ -392,7 +400,7 @@ public:
         Self().Gpu().InvalidateGPUCache();
     }
 
-    void UnmapMemory(DAddr addr, u64 size) override {
+    void UnmapMemory(DAddr addr, uint64_t size) override {
         Self().DropQueryResultsOnCpuWrite(addr, size);
         {
             std::scoped_lock lock{Self().Textures().mutex};
@@ -405,7 +413,7 @@ public:
         Self().Pipelines().OnCacheInvalidation(addr, size);
     }
 
-    void ModifyGPUMemory(size_t as_id, GPUVAddr addr, u64 size,
+    void ModifyGPUMemory(size_t as_id, GPUVAddr addr, uint64_t size,
                          bool preserve_contents = false) override {
         std::scoped_lock lock{Self().Textures().mutex};
         Self().Textures().UnmapGPUMemory(as_id, addr, size, preserve_contents);
@@ -431,12 +439,12 @@ public:
         Self().Fences().SyncOperation(std::move(func));
     }
 
-    void SignalSyncPoint(u32 value) override {
+    void SignalSyncPoint(uint32_t value) override {
         Self().PrepareGuestSignal();
         Self().Fences().SignalSyncPoint(value);
     }
 
-    void SignalSyncPointPassedAtDecode(u32 value) override {
+    void SignalSyncPointPassedAtDecode(uint32_t value) override {
         Self().PrepareGuestSignal();
         Self().Fences().SignalSyncPointPassedAtDecode(value);
     }
@@ -460,7 +468,7 @@ public:
     }
 
     void BindChannel(Tegra::Control::ChannelState& channel) override {
-        const s32 channel_id = channel.bind_id;
+        const int32_t channel_id = channel.bind_id;
         BindToChannel(channel_id);
         {
             Common::ScopedLockBoth lock{Self().Buffers().mutex, Self().Textures().mutex};
@@ -472,7 +480,7 @@ public:
         Self().OnChannelBound(channel);
     }
 
-    void ReleaseChannel(s32 channel_id) override {
+    void ReleaseChannel(int32_t channel_id) override {
         Self().BeforeChannelReleased(channel_id);
         EraseChannel(channel_id);
         if (current_channel_id == UNSET_CHANNEL) {
@@ -497,7 +505,7 @@ public:
         return Self().DmaEngine();
     }
 
-    void LoadDiskResources(u64 title_id, std::stop_token stop_loading,
+    void LoadDiskResources(uint64_t title_id, std::stop_token stop_loading,
                            const VideoCore::DiskResourceLoadCallback& callback,
                            std::string_view content_identity = {}, std::string_view game_path = {},
                            std::string_view game_context = {},
@@ -548,15 +556,15 @@ protected:
 
     /// State of the current channel and arguments of its last draw, null without a channel
     const IR::DrawBlocks* ir_draw{};
-    u32 frame_draws{};
-    u32 frame_skipped_draws{};
+    uint32_t frame_draws{};
+    uint32_t frame_skipped_draws{};
 
     /// Ties the caches to the ticks of the GPU and to the coherence manager. For the end of the
     /// constructor of Derived, once its objects exist.
     void ConnectCaches() {
         auto& ticks = Self().GpuScheduler().GetMasterSemaphore();
         Self().Lifetime().BindQueueAtomics(QueueId::Graphics, ticks.CurrentTickPtr(),
-                                           ticks.KnownGpuTickPtr(), [&ticks]() -> u64 {
+                                           ticks.KnownGpuTickPtr(), [&ticks]() -> uint64_t {
                                                ticks.Refresh();
                                                return ticks.KnownGpuTick();
                                            });
@@ -587,7 +595,7 @@ protected:
             return;
         }
         Coherence::PhysicalDependencyTracker& deps = manager.Dependencies();
-        const u64 bytes = predicate.mode != IR::Predicate::Mode::Conditional ? 24 : 8;
+        const uint64_t bytes = predicate.mode != IR::Predicate::Mode::Conditional ? 24 : 8;
         Coherence::ScopedDependencyCommand dep_cmd(
             &deps, Coherence::CommandDescriptor{
                        .kind = Coherence::CommandClass::Query,
@@ -614,7 +622,7 @@ private:
         return VideoCore::gpu_thread_role == VideoCore::GpuThreadRole::Draw;
     }
 
-    void FlushCaches(DAddr addr, u64 size, CacheType which, bool native_read) {
+    void FlushCaches(DAddr addr, uint64_t size, CacheType which, bool native_read) {
         if (addr == 0 || size == 0) {
             return;
         }

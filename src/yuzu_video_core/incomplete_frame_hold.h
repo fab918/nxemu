@@ -6,7 +6,7 @@
 #include <chrono>
 #include <optional>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace VideoCommon {
 
@@ -42,7 +42,7 @@ public:
 private:
     static constexpr std::chrono::milliseconds SCENE_CHANGE_WINDOW{1000};
     static constexpr std::chrono::milliseconds MAX_HOLD{1500};
-    static constexpr u32 INCOMPLETE_PERCENT = 10;
+    static constexpr uint32_t INCOMPLETE_PERCENT = 10;
 
     /// Start of the run of frames missing draws whose pipelines are still compiling
     std::optional<Clock::time_point> incomplete_since;

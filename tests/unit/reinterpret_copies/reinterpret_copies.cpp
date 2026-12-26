@@ -25,7 +25,7 @@ void Check(bool condition, const char* what) {
     }
 }
 
-ImageInfo MakeInfo(PixelFormat format, Extent3D size, s32 levels, s32 layers) {
+ImageInfo MakeInfo(PixelFormat format, Extent3D size, int32_t levels, int32_t layers) {
     ImageInfo info;
     info.format = format;
     info.size = size;
@@ -33,7 +33,7 @@ ImageInfo MakeInfo(PixelFormat format, Extent3D size, s32 levels, s32 layers) {
     return info;
 }
 
-ImageCopy MakeCopy(Offset3D src, Offset3D dst, Extent3D extent, s32 layers = 1) {
+ImageCopy MakeCopy(Offset3D src, Offset3D dst, Extent3D extent, int32_t layers = 1) {
     return ImageCopy{
         .src_subresource = {.base_level = 0, .base_layer = 0, .num_layers = layers},
         .dst_subresource = {.base_level = 0, .base_layer = 0, .num_layers = layers},
@@ -87,8 +87,8 @@ void RandomCopies() {
     for (int round = 0; round < 200000; ++round) {
         const auto info = [&] {
             return MakeInfo(FORMATS[pick(0, 4)],
-                            {static_cast<u32>(pick(1, 40)), static_cast<u32>(pick(1, 12)),
-                             static_cast<u32>(pick(1, 3))},
+                            {static_cast<uint32_t>(pick(1, 40)), static_cast<uint32_t>(pick(1, 12)),
+                             static_cast<uint32_t>(pick(1, 3))},
                             pick(1, 3), pick(1, 4));
         };
         const ImageInfo src = info();
@@ -107,8 +107,8 @@ void RandomCopies() {
                                      pick(1 + before, 5)};
         };
         ImageCopy copy = MakeCopy(offset(src), offset(dst),
-                                  {static_cast<u32>(pick(0, 50)), static_cast<u32>(pick(0, 14)),
-                                   static_cast<u32>(pick(0, 4))});
+                                  {static_cast<uint32_t>(pick(0, 50)), static_cast<uint32_t>(pick(0, 14)),
+                                   static_cast<uint32_t>(pick(0, 4))});
         copy.src_subresource = subresource(src);
         copy.dst_subresource = subresource(dst);
         const ReinterpretCopies result = Make(dst, src, copy);
@@ -117,12 +117,12 @@ void RandomCopies() {
         }
         ++made;
         const ImageCopy& out = result[0];
-        const u64 src_bytes = BytesPerBlock(src.format);
-        const u64 dst_bytes = BytesPerBlock(dst.format);
-        const auto mip = [](u32 size, s32 level) { return std::max(size >> level, 1U); };
-        const u64 row_begin = u64(out.src_offset.x) * dst_bytes;
-        const u64 row = u64(out.extent.width) * dst_bytes;
-        Check(row_begin == u64(copy.src_offset.x) * src_bytes, "the first byte is the one asked");
+        const uint64_t src_bytes = BytesPerBlock(src.format);
+        const uint64_t dst_bytes = BytesPerBlock(dst.format);
+        const auto mip = [](uint32_t size, int32_t level) { return std::max(size >> level, 1U); };
+        const uint64_t row_begin = uint64_t(out.src_offset.x) * dst_bytes;
+        const uint64_t row = uint64_t(out.extent.width) * dst_bytes;
+        Check(row_begin == uint64_t(copy.src_offset.x) * src_bytes, "the first byte is the one asked");
         Check(row % src_bytes == 0, "a row holds whole source texels");
         Check(row_begin + row <= mip(src.size.width, copy.src_subresource.base_level) * src_bytes,
               "reads stay in the source row");

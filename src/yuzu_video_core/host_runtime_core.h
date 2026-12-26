@@ -9,7 +9,7 @@
 #include <span>
 
 #include "nxemu-video/video_settings.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/buffer_cache/usage_tracker.h"
 #include "yuzu_video_core/ir/buffer_access.h"
 
@@ -30,13 +30,13 @@ public:
         : scheduler{scheduler_}, staging_pool{staging_pool_} {}
 
     /// The tick that ends once the GPU has done everything recorded so far
-    [[nodiscard]] u64 CurrentTick() const noexcept {
+    [[nodiscard]] uint64_t CurrentTick() const noexcept {
         return scheduler.CurrentTick();
     }
-    [[nodiscard]] bool IsFree(u64 tick) const {
+    [[nodiscard]] bool IsFree(uint64_t tick) const {
         return scheduler.IsFree(tick);
     }
-    void Wait(u64 tick) {
+    void Wait(uint64_t tick) {
         scheduler.Wait(tick);
     }
     void Flush() {
@@ -76,7 +76,7 @@ public:
     }
 
     /// Changes each time render target writes become visible to sampled reads
-    [[nodiscard]] u64 AttachmentBarrierTick() const noexcept {
+    [[nodiscard]] uint64_t AttachmentBarrierTick() const noexcept {
         return scheduler.RenderPassEndTick();
     }
 
@@ -89,11 +89,11 @@ public:
 template <class Buffer>
 class TemporaryBuffers {
 public:
-    static constexpr u64 MAX_UNUSED_FRAMES = 300;
+    static constexpr uint64_t MAX_UNUSED_FRAMES = 300;
 
     /// Null when create fails. create(size) makes a buffer, last_use is the tick to wait for.
     template <class Create>
-    [[nodiscard]] Buffer* Get(size_t needed_size, u64 last_use, Create&& create) {
+    [[nodiscard]] Buffer* Get(size_t needed_size, uint64_t last_use, Create&& create) {
         const size_t level = static_cast<size_t>(std::bit_width(needed_size - 1));
         if (level >= slots.size()) {
             return nullptr;
@@ -125,12 +125,12 @@ public:
 private:
     struct Slot {
         Buffer buffer{};
-        u64 tick{};
-        u64 frame{};
+        uint64_t tick{};
+        uint64_t frame{};
     };
 
     std::array<Slot, 8 * sizeof(size_t)> slots{};
-    u64 frame{};
+    uint64_t frame{};
 };
 
 } // namespace VideoCommon

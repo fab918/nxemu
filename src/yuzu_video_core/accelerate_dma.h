@@ -52,7 +52,7 @@ public:
         }
         [[maybe_unused]] const typename Derived::CopyScope scope{scheduler};
         // An accelerated clear bypasses the normal tracked guest write.
-        texture_cache.NotifyUnsafeWrite(src_address, amount * sizeof(u32), NULL_IMAGE_ID, true);
+        texture_cache.NotifyUnsafeWrite(src_address, amount * sizeof(uint32_t), NULL_IMAGE_ID, true);
         return buffer_cache.DMAClear(src_address, amount, value);
     }
 
@@ -100,12 +100,12 @@ private:
         if (image_id == NULL_IMAGE_ID) {
             return false;
         }
-        const u64 full_buffer_size = static_cast<u64>(buffer_operand.pitch) * buffer_operand.height;
-        if (full_buffer_size == 0 || full_buffer_size > (std::numeric_limits<u32>::max)()) {
+        const uint64_t full_buffer_size = static_cast<uint64_t>(buffer_operand.pitch) * buffer_operand.height;
+        if (full_buffer_size == 0 || full_buffer_size > (std::numeric_limits<uint32_t>::max)()) {
             return false;
         }
-        const u32 buffer_size = static_cast<u32>(full_buffer_size);
-        const u32 required_alignment =
+        const uint32_t buffer_size = static_cast<uint32_t>(full_buffer_size);
+        const uint32_t required_alignment =
             IS_IMAGE_UPLOAD
                 ? 1U
                 : VideoCore::Surface::BytesPerBlock(texture_cache.ImageFormat(image_id));

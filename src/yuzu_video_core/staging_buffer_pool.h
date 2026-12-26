@@ -18,7 +18,7 @@
 
 #include "common/alignment.h"
 #include "common/asserts.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_common/logging/log.h"
 
 namespace VideoCommon {
@@ -42,9 +42,9 @@ struct NullMutex {
 ///   MAX_FREES_PER_FRAME
 ///
 /// Backend, given as Derived:
-///   Buffer Allocate(size_t bytes, Usage, std::span<u8>& mapped)   empty when out of memory
+///   Buffer Allocate(size_t bytes, Usage, std::span<uint8_t>& mapped)   empty when out of memory
 ///   void OnFree(Buffer&)                                          before the buffer is destroyed
-///   Ref MakeRef(const Buffer&, size_t offset, std::span<u8>, Usage, u32 log2_level, u64 index)
+///   Ref MakeRef(const Buffer&, size_t offset, std::span<uint8_t>, Usage, uint32_t log2_level, uint64_t index)
 ///   void ThrowOutOfMemory(size_t bytes, Usage)
 ///   bool SharesSystemMemory()                                     only for IsOverBudget
 template <typename Derived, typename Traits>
@@ -89,7 +89,7 @@ protected:
     explicit StagingBufferPool(Scheduler& scheduler_) : scheduler{scheduler_} {}
     ~StagingBufferPool() = default;
 
-    void SetStreamBuffer(Buffer&& buffer, std::span<u8> mapped, size_t size) {
+    void SetStreamBuffer(Buffer&& buffer, std::span<uint8_t> mapped, size_t size) {
         stream_buffer = std::move(buffer);
         stream_pointer = mapped;
         stream_buffer_size = size;
@@ -103,12 +103,12 @@ protected:
 private:
     struct Entry {
         Buffer buffer;
-        std::span<u8> mapped_span;
+        std::span<uint8_t> mapped_span;
         Usage usage;
-        u32 log2_level;
-        u64 index;
-        u64 tick;
-        u64 frame;
+        uint32_t log2_level;
+        uint64_t index;
+        uint64_t tick;
+        uint64_t frame;
         bool deferred;
     };
 
@@ -116,7 +116,7 @@ private:
         std::vector<Entry> entries;
         /// Entries before this index were in use while the GPU had completed scan_tick
         size_t scan_index = 0;
-        u64 scan_tick = 0;
+        uint64_t scan_tick = 0;
     };
 
     /// Maximum alignment a consumer of the stream buffer needs, on every backend
@@ -138,7 +138,7 @@ private:
     }
 
     /// Last submission that may use a buffer handed out now
-    [[nodiscard]] u64 HandOutTick() const noexcept {
+    [[nodiscard]] uint64_t HandOutTick() const noexcept {
         return scheduler.CurrentTick() + Traits::TICK_MARGIN;
     }
 
@@ -151,7 +151,7 @@ private:
     }
 
     [[nodiscard]] bool AreRegionsActive(size_t begin, size_t end) const {
-        const u64 gpu_tick = scheduler.GetMasterSemaphore().KnownGpuTick();
+        const uint64_t gpu_tick = scheduler.GetMasterSemaphore().KnownGpuTick();
         for (size_t region = begin; region < end; ++region) {
             if (gpu_tick < sync_ticks[region]) {
                 return true;
@@ -179,7 +179,7 @@ private:
                 return GetStagingBuffer(size, Usage::Upload, false);
             }
         }
-        const u64 tick = HandOutTick();
+        const uint64_t tick = HandOutTick();
         std::fill(sync_ticks.begin() + Region(used_iterator),
                   sync_ticks.begin() + Region(iterator), tick);
         used_iterator = iterator;
@@ -198,13 +198,13 @@ private:
     }
 
     Ref GetStagingBuffer(size_t size, Usage usage, bool deferred) {
-        const u32 log2 = static_cast<u32>(std::bit_width(std::max<size_t>(size, 1) - 1));
+        const uint32_t log2 = static_cast<uint32_t>(std::bit_width(std::max<size_t>(size, 1) - 1));
         Entry* entry = FindFree(log2, usage);
         if (entry == nullptr) {
             entry = &Create(size, log2, usage);
         }
         ASSERT(!entry->deferred);
-        entry->tick = deferred ? std::numeric_limits<u64>::max() : HandOutTick();
+        entry->tick = deferred ? std::numeric_limits<uint64_t>::max() : HandOutTick();
         entry->frame = frame;
         entry->deferred = deferred;
         CountHandOut(entry->log2_level);
@@ -214,7 +214,7 @@ private:
 
     Entry* FindFree(size_t log2, Usage usage) {
         Cache& cache = GetCache(usage);
-        u64 gpu_tick = scheduler.GetMasterSemaphore().KnownGpuTick();
+        uint64_t gpu_tick = scheduler.GetMasterSemaphore().KnownGpuTick();
         // Reuse the oldest buffers first, so that the ones beyond what is used at once go idle.
         // A buffer in use only becomes free once the GPU completes more work, so the search
         // resumes after the buffers found in use until then.
@@ -241,7 +241,7 @@ private:
                                  (has_next_level && !cache[log2 + 1].entries.empty()))) {
             // Ask the GPU how far it is before allocating another host visible buffer.
             scheduler.GetMasterSemaphore().Refresh();
-            const u64 refreshed_tick = scheduler.GetMasterSemaphore().KnownGpuTick();
+            const uint64_t refreshed_tick = scheduler.GetMasterSemaphore().KnownGpuTick();
             if (refreshed_tick != gpu_tick) {
                 gpu_tick = refreshed_tick;
                 entry = find();
@@ -250,9 +250,9 @@ private:
         return entry;
     }
 
-    Entry& Create(size_t size, u32 log2, Usage usage) {
+    Entry& Create(size_t size, uint32_t log2, Usage usage) {
         const size_t bytes = size_t{1} << log2;
-        std::span<u8> mapped;
+        std::span<uint8_t> mapped;
         Buffer buffer = Backend().Allocate(bytes, usage, mapped);
         if (!buffer) {
             // No memory left for it (Lichii #262: an 8 GB laptop and a 128 MiB upload). Free the
@@ -267,7 +267,7 @@ private:
             if (!buffer) {
                 Backend().ThrowOutOfMemory(size, usage);
             }
-            static u32 logged{};
+            static uint32_t logged{};
             if (logged++ < 32) {
                 LOG_WARNING(HW_GPU,
                             "Out of memory for a {} byte staging buffer; freed idle staging buffers",
@@ -288,7 +288,7 @@ private:
     }
 
     /// Returns the position of the buffer in its level.
-    size_t ReleaseDeferred(const Ref& ref, u64 tick) {
+    size_t ReleaseDeferred(const Ref& ref, uint64_t tick) {
         std::vector<Entry>& entries = GetCache(ref.usage)[ref.log2_level].entries;
         size_t position = 0;
         while (position < entries.size() && entries[position].index != ref.index) {
@@ -303,8 +303,8 @@ private:
         return position;
     }
 
-    void CountHandOut(u32 log2) {
-        const u64 current_tick = scheduler.CurrentTick();
+    void CountHandOut(uint32_t log2) {
+        const uint64_t current_tick = scheduler.CurrentTick();
         if (submission_tick != current_tick) {
             submission_tick = current_tick;
             submission_bytes = 0;
@@ -338,9 +338,9 @@ private:
         // the current tick may feed commands not recorded yet (the caller's input while it asks
         // for its output): they move to the tick after Finish, so they are neither freed nor
         // handed out again.
-        const u64 current_tick = scheduler.CurrentTick();
+        const uint64_t current_tick = scheduler.CurrentTick();
         scheduler.Finish();
-        const u64 next_tick = HandOutTick();
+        const uint64_t next_tick = HandOutTick();
         ForEachLevel([current_tick, next_tick](Level& level) {
             for (Entry& entry : level.entries) {
                 if (!entry.deferred && entry.tick >= current_tick) {
@@ -348,7 +348,7 @@ private:
                 }
             }
         });
-        for (u64& sync_tick : sync_ticks) {
+        for (uint64_t& sync_tick : sync_ticks) {
             if (sync_tick >= current_tick) {
                 sync_tick = next_tick;
             }
@@ -405,25 +405,25 @@ private:
     Scheduler& scheduler;
 
     Buffer stream_buffer{};
-    std::span<u8> stream_pointer;
+    std::span<uint8_t> stream_pointer;
     size_t stream_buffer_size = 0;
     size_t region_size = 0;
 
     size_t iterator = 0;
     size_t used_iterator = 0;
     size_t free_iterator = 0;
-    std::array<u64, NUM_SYNCS> sync_ticks{};
+    std::array<uint64_t, NUM_SYNCS> sync_ticks{};
 
     Cache device_local_cache;
     Cache upload_cache;
     Cache download_cache;
 
-    u64 frame = 0;
-    u64 submission_tick = 0;
+    uint64_t frame = 0;
+    uint64_t submission_tick = 0;
     size_t submission_bytes = 0;
     size_t held_bytes = 0;
     size_t held_after_release = 0;
-    u64 unique_ids = 0;
+    uint64_t unique_ids = 0;
     [[no_unique_address]] mutable Mutex mutex;
 };
 
@@ -460,7 +460,7 @@ void StagingBufferPool<Derived, Traits>::TickFrame() {
     size_t frees_left = Traits::MAX_FREES_PER_FRAME;
     ForEachLevel([this, &frees_left](Level& level) {
         FreeEntries(level, [this, &frees_left](const Entry& entry) {
-            const u64 idle_frames = (size_t{1} << entry.log2_level) > LARGE_BUFFER_BYTES
+            const uint64_t idle_frames = (size_t{1} << entry.log2_level) > LARGE_BUFFER_BYTES
                                         ? Traits::LARGE_IDLE_FRAMES
                                         : Traits::IDLE_FRAMES;
             if (frees_left == 0 || frame - entry.frame < idle_frames || !IsIdle(entry)) {
@@ -496,7 +496,7 @@ bool StagingBufferPool<Derived, Traits>::IsOverBudget() const {
 template <typename Derived, typename Traits>
 void StagingBufferPool<Derived, Traits>::SubmitAndRelease() {
     std::scoped_lock lock{mutex};
-    const u64 submitted_tick = scheduler.Flush();
+    const uint64_t submitted_tick = scheduler.Flush();
     if (held_bytes > MAX_HELD_BYTES) {
         FreeIdleBuffers();
     }

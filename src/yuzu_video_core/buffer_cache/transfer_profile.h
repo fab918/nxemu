@@ -14,12 +14,12 @@
 #include <sys/system_properties.h>
 #endif
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace VideoCommon {
 
 /// What the bytes copied between guest memory and the buffers of the host are for.
-enum class TransferUse : u8 {
+enum class TransferUse : uint8_t {
     Vertex,
     Index,
     Uniform,         ///< Uploaded to the buffer
@@ -53,7 +53,7 @@ public:
         return value != nullptr && value[0] == '1';
     }
 
-    void Add(TransferUse use, u64 bytes) {
+    void Add(TransferUse use, uint64_t bytes) {
         if (enabled) [[unlikely]] {
             Total& total = totals[static_cast<size_t>(use)];
             ++total.copies;
@@ -90,18 +90,18 @@ public:
 
 private:
     struct Total {
-        u64 copies{};
-        u64 bytes{};
+        uint64_t copies{};
+        uint64_t bytes{};
     };
 
     static constexpr std::chrono::seconds INTERVAL{5};
 
-    double PerFrame(u64 value) const {
+    double PerFrame(uint64_t value) const {
         return static_cast<double>(value) / static_cast<double>(frames);
     }
 
     Total totals[static_cast<size_t>(TransferUse::Count)]{};
-    u64 frames{};
+    uint64_t frames{};
     Clock::time_point reported{};
     bool enabled;
 };

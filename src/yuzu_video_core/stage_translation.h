@@ -8,7 +8,7 @@
 #include <array>
 #include <optional>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/environment.h"
 #include "yuzu_shader_recompiler/frontend/ir/attribute.h"
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
@@ -47,7 +47,7 @@ void TranslateGraphicsProgram(ShaderPools& pools, Shader::Environment& env,
 /// nothing when this draw has no such geometry shader.
 [[nodiscard]] std::optional<Shader::IR::Attribute> FoldLayerGeometry(
     GraphicsPrograms& programs,
-    const std::array<u64, Tegra::Engines::Maxwell3D::Regs::MaxShaderProgram>& unique_hashes,
+    const std::array<uint64_t, Tegra::Engines::Maxwell3D::Regs::MaxShaderProgram>& unique_hashes,
     Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology);
 
 } // namespace VideoCommon

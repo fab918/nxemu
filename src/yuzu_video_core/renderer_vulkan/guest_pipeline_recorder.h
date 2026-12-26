@@ -27,9 +27,9 @@ class GuestPipelineRecorder
     using Entry = VideoCommon::ShaderProfile::Journal::Entry;
     using GroupMask = VideoCommon::IR::GroupMask;
     struct StageSample {
-        u64* total{};
+        uint64_t* total{};
         std::chrono::steady_clock::time_point start{};
-        StageSample(bool enabled, u64& sum) : total(enabled ? &sum : nullptr) {
+        StageSample(bool enabled, uint64_t& sum) : total(enabled ? &sum : nullptr) {
             if (total) start = std::chrono::steady_clock::now();
         }
         ~StageSample() {
@@ -39,7 +39,7 @@ class GuestPipelineRecorder
     };
 
 public:
-    using Prefix = std::array<u32, 104>;
+    using Prefix = std::array<uint32_t, 104>;
 
     GuestPipelineRecorder(std::filesystem::path path_, Common::ThreadWorker & writer_) :
         path(std::move(path_)), writer(writer_)
@@ -69,7 +69,7 @@ public:
         if (const char* option=std::getenv("NXEMU_RECIPE_SAMPLE"); option && *option)
             sample_period=std::max(1,std::atoi(option));
         if (const char* option=std::getenv("NXEMU_RECIPE_QUIET"); option && *option)
-            quiet_limit=static_cast<u32>(std::max(0,std::atoi(option)));
+            quiet_limit=static_cast<uint32_t>(std::max(0,std::atoi(option)));
     }
     static void MarkFailed(const std::filesystem::path & target) noexcept
     {
@@ -96,7 +96,7 @@ public:
     template <typename Key>
     void Observe(const void* source, const VideoCommon::IR::DrawBlocks& blocks, GroupMask& changes,
                  const Key & key, const DynamicFeatures & features,
-                 u64* prefix_memo = nullptr, u64 vertex_inputs = ~0ULL) noexcept
+                 uint64_t* prefix_memo = nullptr, uint64_t vertex_inputs = ~0ULL) noexcept
     {
         static_assert(offsetof(Key, state) == sizeof(Prefix));
         ObserveBlocks(source, blocks, changes,
@@ -109,14 +109,14 @@ public:
     template <typename FillPrefix>
     bool ObservePrefix(const void* source, const VideoCommon::IR::DrawBlocks& blocks,
                        GroupMask& changes, FillPrefix && fill_prefix,
-                       const DynamicFeatures & features, u64* prefix_memo = nullptr,
+                       const DynamicFeatures & features, uint64_t* prefix_memo = nullptr,
                        FixedPipelineState* recorded_state = nullptr) noexcept
     {
         return ObserveBlocks(source, blocks, changes, fill_prefix, nullptr, features, prefix_memo,
                              ~0ULL, recorded_state);
     }
     // Called once per compute pipeline and session; the journal keeps first use.
-    void ObserveCompute(std::span<const u32, VideoCommon::ShaderProfile::Journal::ComputeWords> key) noexcept
+    void ObserveCompute(std::span<const uint32_t, VideoCommon::ShaderProfile::Journal::ComputeWords> key) noexcept
     {
         if (failed) return;
         try
@@ -136,7 +136,7 @@ public:
         }
     }
     // Word 0 of a graphics entry: the dynamic features its key was projected with.
-    static u32 FeatureBits(const DynamicFeatures& features) noexcept {
+    static uint32_t FeatureBits(const DynamicFeatures& features) noexcept {
         return (features.has_extended_dynamic_state ? 1U : 0U) |
             (features.has_extended_dynamic_state_2 ? 2U : 0U) |
             (features.has_extended_dynamic_state_2_extra ? 4U : 0U) |
@@ -150,14 +150,14 @@ private:
     bool ObserveBlocks(const void* source, const VideoCommon::IR::DrawBlocks& blocks,
                        GroupMask& changes, FillPrefix && fill_prefix,
                        const FixedPipelineState* expected_state, const DynamicFeatures& features,
-                       u64* prefix_memo, u64 vertex_inputs,
+                       uint64_t* prefix_memo, uint64_t vertex_inputs,
                        FixedPipelineState* recorded_state = nullptr) noexcept
     {
         if (failed) return false;
         // Once no recipe has been new for a while, only one random frame in sample_period
         // is observed. Draws through a transition seen for the first time are always
         // observed, with the rest of their frame.
-        const u64 known_prefix = prefix_memo ? *prefix_memo : 0;
+        const uint64_t known_prefix = prefix_memo ? *prefix_memo : 0;
         if (skip_frame && known_prefix && channel == source) return false;
         const VideoCommon::IR::DrawArgs& args = blocks.command.args;
         const bool same_draw = channel == source && args.topology == last_topology &&
@@ -187,8 +187,8 @@ private:
                 last_prefix_id = Hash(prefix.data(), sizeof(prefix)) | 1;
                 if (prefix_memo) *prefix_memo = last_prefix_id;
             }
-            const u32 feature_bits = FeatureBits(features);
-            const u64 fingerprint = Fingerprint(feature_bits);
+            const uint32_t feature_bits = FeatureBits(features);
+            const uint64_t fingerprint = Fingerprint(feature_bits);
             const size_t slot = SeenSlot(fingerprint);
             if (seen[slot] == fingerprint || seen[slot ^ 1] == fingerprint) return false;
 
@@ -204,7 +204,7 @@ private:
             static_assert(1 + GuestPipelineState::WordCount + std::tuple_size_v<Prefix> ==
                           std::tuple_size_v<Entry>);
             entry[0] = feature_bits;
-            state.WriteWords(std::span<u32, GuestPipelineState::WordCount>(entry.data() + 1, GuestPipelineState::WordCount));
+            state.WriteWords(std::span<uint32_t, GuestPipelineState::WordCount>(entry.data() + 1, GuestPipelineState::WordCount));
             std::copy(prefix.begin(), prefix.end(), entry.begin() + 1 + GuestPipelineState::WordCount);
             const VideoCommon::ShaderProfile::Journal::Digest digest = VideoCommon::ShaderProfile::Journal::EntryDigest(entry);
             const bool duplicate = recorded.contains(digest);
@@ -229,7 +229,7 @@ private:
             return false;
         }
     }
-    static u64 Hash(const void* data, size_t size) noexcept {
+    static uint64_t Hash(const void* data, size_t size) noexcept {
         return Common::CityHash64(static_cast<const char*>(data), size);
     }
     /// Reads the groups that changed, and what comes from the arguments of the draw
@@ -250,13 +250,13 @@ private:
     }
     // Never zero, so an empty slot never matches. A 64-bit collision can only skip
     // recording one recipe, never change a recorded one.
-    u64 Fingerprint(u32 feature_bits) const noexcept {
-        const std::array<u64, 6> inputs{state_hashes[0], state_hashes[1], state_hashes[2],
+    uint64_t Fingerprint(uint32_t feature_bits) const noexcept {
+        const std::array<uint64_t, 6> inputs{state_hashes[0], state_hashes[1], state_hashes[2],
                                         state_hashes[3], last_prefix_id, feature_bits};
         return Hash(inputs.data(), sizeof(inputs)) | 1;
     }
     static constexpr size_t SeenSlots = 16384;
-    static size_t SeenSlot(u64 fingerprint) noexcept { return (fingerprint >> 20) & (SeenSlots - 1); }
+    static size_t SeenSlot(uint64_t fingerprint) noexcept { return (fingerprint >> 20) & (SeenSlots - 1); }
     // Keeps a new entry's digest and queues its frame. Throws when the journal is full.
     void Record(const Entry& entry, const VideoCommon::ShaderProfile::Journal::Digest& digest)
     {
@@ -375,21 +375,21 @@ private:
     std::unordered_set<VideoCommon::ShaderProfile::Journal::Digest, VideoCommon::ShaderProfile::Journal::DigestHash> recorded;
     // The state of the last observed draw, and hashes of its parts
     GuestPipelineState state{};
-    std::array<u64, 4> state_hashes{};
-    u64 last_prefix_id{};
+    std::array<uint64_t, 4> state_hashes{};
+    uint64_t last_prefix_id{};
     const void* channel{};
     VideoCommon::IR::Topology last_topology{};
-    u8 last_host_draw_parameters{};
-    std::array<u64, SeenSlots> seen{};
-    u64 calls{}, elapsed_ns{}, loaded_recipes{}, duplicate_entries{}, dedup_wall_ns{}, enqueue_wall_ns{};
+    uint8_t last_host_draw_parameters{};
+    std::array<uint64_t, SeenSlots> seen{};
+    uint64_t calls{}, elapsed_ns{}, loaded_recipes{}, duplicate_entries{}, dedup_wall_ns{}, enqueue_wall_ns{};
     bool failed{};
     bool timing{};
-    u32 sample_period{8};
-    u32 quiet_limit{240};
-    u32 quiet_frames{};
+    uint32_t sample_period{8};
+    uint32_t quiet_limit{240};
+    uint32_t quiet_frames{};
     bool skip_frame{};
-    u64 frames{}, skipped_frames{}, wakes{}, new_transitions{};
-    u64 sample_state{0x9e3779b97f4a7c15ULL};
+    uint64_t frames{}, skipped_frames{}, wakes{}, new_transitions{};
+    uint64_t sample_state{0x9e3779b97f4a7c15ULL};
     std::filesystem::path report_path;
     std::shared_ptr<VideoCommon::ShaderProfile::Journal::WriteMetrics> write_metrics;
 };

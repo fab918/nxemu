@@ -6,7 +6,7 @@
 #include <algorithm>
 
 #include "common/literals.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace VideoCommon {
 
@@ -18,43 +18,43 @@ using namespace Common::Literals;
 struct MemoryBudget {
     /// The least a cache keeps for itself, whatever the size of the device
     struct Floor {
-        s64 expected;
-        s64 critical;
+        int64_t expected;
+        int64_t critical;
     };
 
     /// Part of the budget the levels are taken from
-    static constexpr s64 Target = 4_GiB;
+    static constexpr int64_t Target = 4_GiB;
 
-    u64 minimum;   ///< Below this nothing is evicted
-    u64 expected;  ///< From here, what was not used lately goes, written back if needed
-    u64 critical;  ///< From here, even what is costly to load goes
-    u64 emergency; ///< From here, nothing is kept for being costly to load
+    uint64_t minimum;   ///< Below this nothing is evicted
+    uint64_t expected;  ///< From here, what was not used lately goes, written back if needed
+    uint64_t critical;  ///< From here, even what is costly to load goes
+    uint64_t emergency; ///< From here, nothing is kept for being costly to load
 
-    [[nodiscard]] static constexpr MemoryBudget From(u64 device_memory, Floor floor) noexcept {
-        const s64 budget = static_cast<s64>(device_memory);
-        const s64 target = std::min(budget, Target);
-        const s64 expected = std::min(budget - 6 * target / 10, budget - s64{1_GiB});
-        const s64 critical = std::min(budget - Vacancy(budget), budget - s64{512_MiB});
+    [[nodiscard]] static constexpr MemoryBudget From(uint64_t device_memory, Floor floor) noexcept {
+        const int64_t budget = static_cast<int64_t>(device_memory);
+        const int64_t target = std::min(budget, Target);
+        const int64_t expected = std::min(budget - 6 * target / 10, budget - int64_t{1_GiB});
+        const int64_t critical = std::min(budget - Vacancy(budget), budget - int64_t{512_MiB});
         MemoryBudget levels{};
-        levels.minimum = static_cast<u64>((budget - target) / 2);
-        levels.expected = static_cast<u64>(std::max(expected, floor.expected));
-        levels.critical = static_cast<u64>(std::max(critical, floor.critical));
-        levels.emergency = std::max(levels.critical, static_cast<u64>(std::max<s64>(budget - s64{256_MiB}, 0)));
+        levels.minimum = static_cast<uint64_t>((budget - target) / 2);
+        levels.expected = static_cast<uint64_t>(std::max(expected, floor.expected));
+        levels.critical = static_cast<uint64_t>(std::max(critical, floor.critical));
+        levels.emergency = std::max(levels.critical, static_cast<uint64_t>(std::max<int64_t>(budget - int64_t{256_MiB}, 0)));
         return levels;
     }
 
     /// Work done ahead of time stops here, a little before the caches evict what is in use
-    [[nodiscard]] static constexpr bool HoldsBackSpeculation(u64 usage, u64 device_memory) noexcept {
+    [[nodiscard]] static constexpr bool HoldsBackSpeculation(uint64_t usage, uint64_t device_memory) noexcept {
         if (device_memory == 0) {
             return false; // Unknown
         }
-        const s64 budget = static_cast<s64>(device_memory);
-        const s64 margin = std::min<s64>(budget / 16, 256_MiB);
-        return static_cast<s64>(usage) >= budget - Vacancy(budget) - margin;
+        const int64_t budget = static_cast<int64_t>(device_memory);
+        const int64_t margin = std::min<int64_t>(budget / 16, 256_MiB);
+        return static_cast<int64_t>(usage) >= budget - Vacancy(budget) - margin;
     }
 
 private:
-    [[nodiscard]] static constexpr s64 Vacancy(s64 budget) noexcept {
+    [[nodiscard]] static constexpr int64_t Vacancy(int64_t budget) noexcept {
         return 2 * std::min(budget, Target) / 10;
     }
 };

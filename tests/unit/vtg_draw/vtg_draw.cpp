@@ -25,18 +25,18 @@ void TestScratch() {
     const VtgScratch small{4, 4, 3, 4};
     Check(small.Fits(0, 0), "an empty draw fits");
     Check(small.Fits(VtgScratch::MAX_INVOCATIONS, 1), "the most invocations fit");
-    Check(!small.Fits(u64{VtgScratch::MAX_INVOCATIONS} + 1, 1), "one more does not");
-    Check(!small.Fits(1, u64{1} << 40), "a count over 32 bits is not cut");
+    Check(!small.Fits(uint64_t{VtgScratch::MAX_INVOCATIONS} + 1, 1), "one more does not");
+    Check(!small.Fits(1, uint64_t{1} << 40), "a count over 32 bits is not cut");
 
     Check(small.IndirectCapacity(0, 100) == 256, "twice the largest draw, rounded up");
     Check(small.IndirectCapacity(4096, 100) == 4096, "a capacity never shrinks on its own");
-    Check(small.IndirectCapacity(0, u64{1} << 40) == VtgScratch::MAX_INVOCATIONS,
+    Check(small.IndirectCapacity(0, uint64_t{1} << 40) == VtgScratch::MAX_INVOCATIONS,
           "limited to the most invocations");
     // 128 words a vertex, 100 vertices a primitive: far too large at the limit
     const VtgScratch large{128, 128, 100, 100};
-    const u32 capacity = large.IndirectCapacity(0, u64{1} << 20);
+    const uint32_t capacity = large.IndirectCapacity(0, uint64_t{1} << 20);
     Check(large.Fits(capacity, capacity), "a reduced capacity fits");
-    Check(!large.Fits(u64{capacity} * 2, u64{capacity} * 2), "and is the largest that does");
+    Check(!large.Fits(uint64_t{capacity} * 2, uint64_t{capacity} * 2), "and is the largest that does");
 }
 
 void TestDescription() {
@@ -51,7 +51,7 @@ void TestDescription() {
     IR::DrawBlocks blocks{};
     blocks.vertex_input = &input;
     blocks.vertex_buffers = &buffers;
-    std::array<u32, IR::VertexBuffersBlock::Count> misalignments{};
+    std::array<uint32_t, IR::VertexBuffersBlock::Count> misalignments{};
     misalignments[3] = 2;
 
     VideoCommon::VtgDrawWords words{};
@@ -63,7 +63,7 @@ void TestDescription() {
     Check(words[DrawInfo::INDEX_SIZE] == 2 && words[DrawInfo::INDEX_OFFSET] == 4 + 10 * 2 &&
               words[DrawInfo::INDEX_MASK] == 0xffff,
           "16-bit indices");
-    const u32* const attribute = &words[DrawInfo::ATTRIBUTES + 5 * DrawInfo::ATTRIBUTE_WORDS];
+    const uint32_t* const attribute = &words[DrawInfo::ATTRIBUTES + 5 * DrawInfo::ATTRIBUTE_WORDS];
     Check(attribute[DrawInfo::ATTRIBUTE_OFFSET] == 14 &&
               attribute[DrawInfo::ATTRIBUTE_STRIDE] == 48 &&
               attribute[DrawInfo::ATTRIBUTE_INSTANCED] == 1 &&

@@ -27,33 +27,33 @@ void Check(bool condition, const char* what) {
     }
 }
 
-enum class Usage : u32 { DeviceLocal, Upload, Download, Stream };
+enum class Usage : uint32_t { DeviceLocal, Upload, Download, Stream };
 
 class Semaphore {
 public:
-    u64 KnownGpuTick() const noexcept {
+    uint64_t KnownGpuTick() const noexcept {
         return known;
     }
     void Refresh() noexcept {
         known = std::max(known, completed);
     }
 
-    u64 known = 0;
-    u64 completed = 0;
+    uint64_t known = 0;
+    uint64_t completed = 0;
 };
 
 class Scheduler {
 public:
-    u64 CurrentTick() const noexcept {
+    uint64_t CurrentTick() const noexcept {
         return current;
     }
-    bool IsFree(u64 tick) const noexcept {
+    bool IsFree(uint64_t tick) const noexcept {
         return semaphore.known >= tick;
     }
-    u64 Flush() {
+    uint64_t Flush() {
         return current++;
     }
-    void Wait(u64 tick) {
+    void Wait(uint64_t tick) {
         semaphore.completed = std::max(semaphore.completed, tick);
         semaphore.Refresh();
     }
@@ -64,7 +64,7 @@ public:
         return semaphore;
     }
 
-    u64 current = 1;
+    uint64_t current = 1;
     mutable Semaphore semaphore;
 };
 
@@ -78,18 +78,18 @@ struct Ref {
     size_t offset;
     size_t size;
     Usage usage;
-    u32 log2_level;
-    u64 index;
+    uint32_t log2_level;
+    uint64_t index;
 };
 
-constexpr u64 NOT_RECORDED = std::numeric_limits<u64>::max();
+constexpr uint64_t NOT_RECORDED = std::numeric_limits<uint64_t>::max();
 
 /// Memory the test holds, and the tick of the last command that uses it
 struct Loan {
     Ref ref;
     size_t used;
     bool deferred;
-    u64 tick = NOT_RECORDED;
+    uint64_t tick = NOT_RECORDED;
 };
 
 struct World {
@@ -121,17 +121,17 @@ using Buffer = std::unique_ptr<const Block, BlockDeleter>;
 
 struct VulkanRules {
     using Mutex = VideoCommon::NullMutex;
-    static constexpr u64 TICK_MARGIN = 0;
-    static constexpr u64 IDLE_FRAMES = 60;
-    static constexpr u64 LARGE_IDLE_FRAMES = 30;
+    static constexpr uint64_t TICK_MARGIN = 0;
+    static constexpr uint64_t IDLE_FRAMES = 60;
+    static constexpr uint64_t LARGE_IDLE_FRAMES = 30;
     static constexpr size_t MAX_FREES_PER_FRAME = std::numeric_limits<size_t>::max();
 };
 
 struct MetalRules {
     using Mutex = std::mutex;
-    static constexpr u64 TICK_MARGIN = 1;
-    static constexpr u64 IDLE_FRAMES = 36;
-    static constexpr u64 LARGE_IDLE_FRAMES = 30;
+    static constexpr uint64_t TICK_MARGIN = 1;
+    static constexpr uint64_t IDLE_FRAMES = 36;
+    static constexpr uint64_t LARGE_IDLE_FRAMES = 30;
     static constexpr size_t MAX_FREES_PER_FRAME = 3;
 };
 
@@ -160,7 +160,7 @@ public:
     bool integrated = false;
 
 private:
-    Buffer Allocate(size_t bytes, Usage, std::span<u8>& mapped) {
+    Buffer Allocate(size_t bytes, Usage, std::span<uint8_t>& mapped) {
         if (world.live_bytes + bytes > world.max_live_bytes) {
             ++world.refused;
             return nullptr;
@@ -174,8 +174,8 @@ private:
         world.live_bytes -= buffer->size;
         ++world.frees_this_frame;
     }
-    Ref MakeRef(const Buffer& buffer, size_t offset, std::span<u8> mapped, Usage usage, u32 log2,
-                u64 index) {
+    Ref MakeRef(const Buffer& buffer, size_t offset, std::span<uint8_t> mapped, Usage usage, uint32_t log2,
+                uint64_t index) {
         return {buffer.get(), offset, mapped.empty() ? buffer->size : mapped.size(),
                 usage,        log2,   index};
     }
@@ -187,13 +187,13 @@ private:
         return integrated;
     }
 
-    std::vector<u8> stream_memory = std::vector<u8>(STREAM_BYTES);
+    std::vector<uint8_t> stream_memory = std::vector<uint8_t>(STREAM_BYTES);
 };
 
 template <typename Rules>
 class Run {
 public:
-    Run(u32 seed, bool integrated) : random{seed} {
+    Run(uint32_t seed, bool integrated) : random{seed} {
         world.scheduler = &scheduler;
         pool.integrated = integrated;
         // The first runs out of memory, the second goes over the budget
@@ -314,8 +314,8 @@ private:
     }
 
     void CompleteSome() {
-        const u64 last = scheduler.current - 1;
-        const u64 pending = last - scheduler.semaphore.completed;
+        const uint64_t last = scheduler.current - 1;
+        const uint64_t pending = last - scheduler.semaphore.completed;
         scheduler.semaphore.completed += Pick(pending + 1);
         if (Pick(2) == 0) {
             scheduler.semaphore.Refresh();
@@ -380,7 +380,7 @@ int main() {
         run.Go(20000);
         budget_submits += run.BudgetSubmits();
     };
-    for (u32 seed = 1; seed <= 40; ++seed) {
+    for (uint32_t seed = 1; seed <= 40; ++seed) {
         go(Run<VulkanRules>{seed, seed % 2 == 0});
         go(Run<MetalRules>{seed, seed % 2 == 0});
     }

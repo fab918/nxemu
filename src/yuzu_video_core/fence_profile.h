@@ -14,12 +14,12 @@
 #include <sys/system_properties.h>
 #endif
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 
 namespace VideoCommon {
 
 /// Why a guest fence is signaled only once the host GPU has completed the work before it.
-enum class FenceDelay : u8 {
+enum class FenceDelay : uint8_t {
     None,
     Requested, ///< Query, memory operation or explicit wait
     Exact,     ///< Exact readback
@@ -83,7 +83,7 @@ public:
 
 private:
     struct Reason {
-        u64 fences{};
+        uint64_t fences{};
         Clock::duration wait{};
         Clock::duration longest{};
     };
@@ -98,7 +98,7 @@ private:
     }
 
     Reason reasons[static_cast<size_t>(FenceDelay::Count)]{};
-    u64 frames{};
+    uint64_t frames{};
     Clock::time_point reported{};
 };
 

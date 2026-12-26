@@ -11,7 +11,8 @@
 #include <type_traits>
 #include <utility>
 
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/bindings/draw_bindings.h"
@@ -28,7 +29,7 @@ template <typename BufferCache, typename TextureCache>
 [[nodiscard]] Stamp CurrentStamp(const Tegra::Engines::Maxwell3D& maxwell3d,
                                  const Tegra::MemoryManager& gpu_memory,
                                  const BufferCache& buffer_cache,
-                                 const TextureCache& texture_cache, u64 tick,
+                                 const TextureCache& texture_cache, uint64_t tick,
                                  bool linked_samplers) {
     return Stamp{
         .channel = &maxwell3d,
@@ -51,11 +52,11 @@ template <typename BufferCache>
 [[nodiscard]] Changes CompareWithBuffers(const Stamp& published, const WatchedVersions& uniforms,
                                          const Stamp& now,
                                          const Tegra::Engines::Maxwell3D& maxwell3d,
-                                         const WatchedSlotTable& watched, u64 streamed_uniforms,
+                                         const WatchedSlotTable& watched, uint64_t streamed_uniforms,
                                          BufferCache& buffer_cache) {
     return CompareWatched(
         published, uniforms, now, maxwell3d.UniformSignals(), watched, streamed_uniforms,
-        [&](u32 buffer_index, DAddr begin, DAddr end) noexcept {
+        [&](uint32_t buffer_index, DAddr begin, DAddr end) noexcept {
             return buffer_cache.WatchedWriteVersion(buffer_index, begin, end);
         },
         [&](DAddr begin, DAddr end) noexcept {
@@ -66,16 +67,16 @@ template <typename BufferCache>
 /// Records the ranges and the write versions of the uniform buffers a draw has just bound
 template <typename BufferCache>
 void TakeWatchedUniforms(WatchedVersions& uniforms, const WatchedSlotTable& watched,
-                         const Tegra::Engines::Maxwell3D& maxwell3d, u64 mapping,
+                         const Tegra::Engines::Maxwell3D& maxwell3d, uint64_t mapping,
                          BufferCache& buffer_cache) {
     uniforms.Take(
         watched, maxwell3d.UniformSignals(), mapping,
-        [&](size_t stage, u32 slot) noexcept {
+        [&](size_t stage, uint32_t slot) noexcept {
             const Tegra::Engines::ConstBufferInfo& cb =
                 maxwell3d.state.shader_stages[stage].const_buffers[slot];
             return buffer_cache.UniformBufferDeviceRange(stage, slot, cb.enabled, cb.size);
         },
-        [&](size_t stage, u32 slot, DAddr begin, DAddr end) noexcept {
+        [&](size_t stage, uint32_t slot, DAddr begin, DAddr end) noexcept {
             return buffer_cache.WatchedUniformBuffer(stage, slot, begin, end);
         });
 }
@@ -116,30 +117,30 @@ void BindStageStorageBuffers(BufferCache& buffer_cache, size_t stage,
 template <typename Desc, typename Bind, typename Emit>
 void ForEachTextureHandle(const Desc& desc, Bind&& bind, bool via_header_index, Emit&& emit) {
     using Tegra::Texture::TexturePair;
-    using OptionalBound = std::invoke_result_t<Bind&, u32, u32>;
+    using OptionalBound = std::invoke_result_t<Bind&, uint32_t, uint32_t>;
     const auto emit_array = [&](const auto& d) {
         const OptionalBound primary = bind(d.cbuf_index, d.count);
         if (!primary) {
-            for (u32 index = 0; index < d.count; ++index) {
+            for (uint32_t index = 0; index < d.count; ++index) {
                 emit(TexturePair(0u, via_header_index));
             }
             return;
         }
-        u32 uniform_offset{};
+        uint32_t uniform_offset{};
         bool checked{};
         bool invalid{};
         if constexpr (requires { d.has_index_cbuf; }) {
             if (d.has_index_cbuf) {
                 checked = true;
                 const OptionalBound index_buffer = bind(d.index_cbuf_index, 1);
-                invalid = !index_buffer || index_buffer->size < sizeof(u32) ||
-                          d.index_cbuf_offset > index_buffer->size - sizeof(u32);
+                invalid = !index_buffer || index_buffer->size < sizeof(uint32_t) ||
+                          d.index_cbuf_offset > index_buffer->size - sizeof(uint32_t);
                 if (!invalid) {
                     uniform_offset = index_buffer->Read(d.index_cbuf_offset) << d.index_shift;
                 }
             }
         }
-        u32 secondary{};
+        uint32_t secondary{};
         if constexpr (requires { d.has_secondary; }) {
             if (d.has_secondary) {
                 if (const OptionalBound buffer = bind(d.secondary_cbuf_index, 1)) {
@@ -147,7 +148,7 @@ void ForEachTextureHandle(const Desc& desc, Bind&& bind, bool via_header_index, 
                 }
             }
         }
-        u32 extra_or{};
+        uint32_t extra_or{};
         if constexpr (requires { d.extra_terms; }) {
             if (!d.extra_terms.empty()) [[unlikely]] {
                 for (const Shader::TextureHandleTerm& term : d.extra_terms) {
@@ -160,10 +161,10 @@ void ForEachTextureHandle(const Desc& desc, Bind&& bind, bool via_header_index, 
                 }
             }
         }
-        for (u32 index = 0; index < d.count; ++index) {
-            const u32 offset = d.cbuf_offset + index * d.stride + uniform_offset;
+        for (uint32_t index = 0; index < d.count; ++index) {
+            const uint32_t offset = d.cbuf_offset + index * d.stride + uniform_offset;
             if (checked &&
-                (invalid || primary->size < sizeof(u32) || offset > primary->size - sizeof(u32))) {
+                (invalid || primary->size < sizeof(uint32_t) || offset > primary->size - sizeof(uint32_t))) {
                 emit(TexturePair(0u, via_header_index));
                 continue;
             }
@@ -197,12 +198,12 @@ struct AttachmentRead {
 ///   pixel being shaded, for a texture of that size
 /// - `same_image(sampled, target, index)` is what the host asks on top for a view of that image
 template <typename TextureCache, typename Covers, typename SameImage>
-[[nodiscard]] u32 SelectAttachmentReads(TextureCache& texture_cache,
+[[nodiscard]] uint32_t SelectAttachmentReads(TextureCache& texture_cache,
                                         std::span<const AttachmentRead> reads,
-                                        std::span<ImageViewInOut> views, u32 attachments,
+                                        std::span<ImageViewInOut> views, uint32_t attachments,
                                         bool lower_left_origin, Covers&& covers,
                                         SameImage&& same_image) {
-    u32 selected{Shader::Backend::SPIRV::NO_ATTACHMENT_READS};
+    uint32_t selected{Shader::Backend::SPIRV::NO_ATTACHMENT_READS};
     for (size_t slot = 0; slot < reads.size(); ++slot) {
         const Shader::PixelLocalRead kind = reads[slot].kind;
         if (lower_left_origin && kind == Shader::PixelLocalRead::FragCoord) {
@@ -214,7 +215,7 @@ template <typename TextureCache, typename Covers, typename SameImage>
             continue;
         }
         const auto& sampled = texture_cache.GetImageView(view.id);
-        for (u32 index = 0; index < Tegra::Engines::Maxwell3D::Regs::NumRenderTargets; ++index) {
+        for (uint32_t index = 0; index < Tegra::Engines::Maxwell3D::Regs::NumRenderTargets; ++index) {
             const ImageViewId target_id = texture_cache.ColorBufferViewId(index);
             if (((attachments >> index) & 1) == 0 || !target_id) {
                 continue;
@@ -229,7 +230,7 @@ template <typename TextureCache, typename Covers, typename SameImage>
                 sampled.range.extent.layers == 1 && sampled.format == target.format &&
                 sampled.HasIdentitySwizzle() &&
                 (kind != Shader::PixelLocalRead::ScreenPosition || covers(sampled.size))) {
-                const u32 shift = static_cast<u32>(slot) * 4;
+                const uint32_t shift = static_cast<uint32_t>(slot) * 4;
                 selected = (selected & ~(0xFU << shift)) | (index << shift);
                 view.id = NULL_IMAGE_VIEW_ID;
             }
@@ -242,7 +243,7 @@ template <typename TextureCache, typename Covers, typename SameImage>
 /// Which textures and images of a stage are rescaled, one bit each in the order the shader expects
 class RescalingMasks {
 public:
-    using Words = std::array<u32, Shader::Backend::SPIRV::NUM_TEXTURE_AND_IMAGE_SCALING_WORDS>;
+    using Words = std::array<uint32_t, Shader::Backend::SPIRV::NUM_TEXTURE_AND_IMAGE_SCALING_WORDS>;
 
     RescalingMasks() = default;
     explicit RescalingMasks(const Words& data) noexcept : words{data} {}
@@ -261,15 +262,15 @@ public:
     }
 
 private:
-    void Push(u32 first_word, u32 num_words, u32 index, bool is_rescaled) noexcept {
+    void Push(uint32_t first_word, uint32_t num_words, uint32_t index, bool is_rescaled) noexcept {
         if (index / 32 < num_words) {
-            words[first_word + index / 32] |= static_cast<u32>(is_rescaled) << (index % 32);
+            words[first_word + index / 32] |= static_cast<uint32_t>(is_rescaled) << (index % 32);
         }
     }
 
     Words words{};
-    u32 num_textures{};
-    u32 num_images{};
+    uint32_t num_textures{};
+    uint32_t num_images{};
 };
 
 } // namespace VideoCommon::Bindings

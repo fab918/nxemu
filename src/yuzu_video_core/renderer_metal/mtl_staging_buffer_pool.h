@@ -6,7 +6,7 @@
 #include <mutex>
 #include <span>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/metal_common/metal_memory_allocator.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/host_runtime_core.h"
@@ -20,17 +20,17 @@ class Scheduler;
 /// A borrowed region of a staging buffer.
 struct StagingBufferRef {
     MTL::Buffer* buffer{};
-    u64 offset{};
-    u64 gpu_address{};
-    std::span<u8> mapped_span;
+    uint64_t offset{};
+    uint64_t gpu_address{};
+    std::span<uint8_t> mapped_span;
     MemoryUsage usage{};
-    u32 log2_level{};
-    u64 index{};
+    uint32_t log2_level{};
+    uint64_t index{};
 };
 
 struct StagingBuffer {
     Owned<MTL::Buffer> buffer;
-    u64 gpu_address{};
+    uint64_t gpu_address{};
 
     explicit operator bool() const noexcept {
         return static_cast<bool>(buffer);
@@ -46,9 +46,9 @@ struct StagingBufferPoolTraits {
 
     /// Flush() can run from another thread, or at a pass boundary, between a request and the
     /// recording of the commands that use it. Any more than one starves the pool.
-    static constexpr u64 TICK_MARGIN = 1;
-    static constexpr u64 IDLE_FRAMES = 36;
-    static constexpr u64 LARGE_IDLE_FRAMES = 30;
+    static constexpr uint64_t TICK_MARGIN = 1;
+    static constexpr uint64_t IDLE_FRAMES = 36;
+    static constexpr uint64_t LARGE_IDLE_FRAMES = 30;
     /// Taking a buffer out of the residency set has a cost: spread it after a spike
     static constexpr size_t MAX_FREES_PER_FRAME = 48;
 };
@@ -71,11 +71,11 @@ public:
     }
 
 private:
-    [[nodiscard]] StagingBuffer Allocate(size_t bytes, MemoryUsage usage, std::span<u8>& mapped);
+    [[nodiscard]] StagingBuffer Allocate(size_t bytes, MemoryUsage usage, std::span<uint8_t>& mapped);
     void OnFree(StagingBuffer& buffer);
     [[nodiscard]] static StagingBufferRef MakeRef(const StagingBuffer& buffer, size_t offset,
-                                                  std::span<u8> mapped_span, MemoryUsage usage,
-                                                  u32 log2_level, u64 index) noexcept {
+                                                  std::span<uint8_t> mapped_span, MemoryUsage usage,
+                                                  uint32_t log2_level, uint64_t index) noexcept {
         return {
             .buffer = buffer.buffer.get(),
             .offset = offset,

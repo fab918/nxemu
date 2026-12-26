@@ -35,6 +35,6 @@ void SetPreviousStage(Shader::RuntimeInfo& info, const Shader::IR::Program* prev
 
 /// The color attachments the host lets a fragment shader read at its own pixel. Without any, its
 /// pixel local texture reads stay texture reads.
-void SetInputAttachments(Shader::IR::Program& program, u32 mask);
+void SetInputAttachments(Shader::IR::Program& program, uint32_t mask);
 
 } // namespace VideoCommon

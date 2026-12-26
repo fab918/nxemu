@@ -127,6 +127,7 @@
     <ClInclude Include="buffer_cache\index_expansion.h" />
     <ClInclude Include="buffer_cache\view_index.h" />
     <ClInclude Include="buffer_cache\word_manager.h" />
+    <ClInclude Include="address_types.h" />
     <ClInclude Include="cache_types.h" />
     <ClInclude Include="flush_region_cache_filter.h" />
     <ClInclude Include="capture.h" />
@@ -249,6 +250,7 @@
     <ClInclude Include="renderer_vulkan\vk_compute_pass.h" />
     <ClInclude Include="renderer_vulkan\vk_depth_stencil_download.h" />
     <ClInclude Include="descriptor_lookup.h" />
+    <ClInclude Include="renderer_vulkan\numeric_type_variants.h" />
     <ClInclude Include="renderer_vulkan\descriptor_limits.h" />
     <ClInclude Include="renderer_vulkan\descriptor_payload.h" />
     <ClInclude Include="cbuf_size_dependencies.h" />

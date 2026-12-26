@@ -10,8 +10,9 @@
 
 #include <boost/container/static_vector.hpp>
 
-#include "yuzu_common/common_types.h"
 #include "yuzu_video_core/accelerate_dma.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
@@ -72,7 +73,7 @@ public:
                                                const VideoCommon::IR::ImageOperand& operand);
     [[nodiscard]] static bool AcceptsImageCopy(const Image& image,
                                                const VideoCommon::BufferImageCopy& copy,
-                                               u64 buffer_size);
+                                               uint64_t buffer_size);
     static void MarkCopied(Buffer&) {}
 };
 
@@ -85,7 +86,7 @@ public:
     ~RasterizerVulkan() override;
     void WaitForShaderBuilds() { pipeline_cache.WaitForBuilds(); }
 
-    void Draw(bool is_indexed, u32 instance_count) override;
+    void Draw(bool is_indexed, uint32_t instance_count) override;
     bool DrawIndirect() override;
     /// True when DrawIndirect never returns false for an indexed draw, whatever the pipeline
     bool SupportsNativeIndexedIndirect() const;
@@ -94,11 +95,11 @@ public:
     void DispatchCompute(const VideoCommon::IR::ComputeCommand& command) override;
     void ResetCounter(VideoCommon::QueryType type) override;
     void Query(const VideoCommon::IR::QueryCommand&) override;
-    bool HasPendingResult(DAddr addr, u64 size) override;
-    void GpuWrittenResults(DAddr addr, u64 size,
-                           std::vector<std::pair<DAddr, u64>>& ranges) override;
-    bool IsCachedOnlyForQueryResults(DAddr addr, u64 size) const override;
-    void WaitInPlaceReads(DAddr addr, u64 size) override;
+    bool HasPendingResult(DAddr addr, uint64_t size) override;
+    void GpuWrittenResults(DAddr addr, uint64_t size,
+                           std::vector<std::pair<DAddr, uint64_t>>& ranges) override;
+    bool IsCachedOnlyForQueryResults(DAddr addr, uint64_t size) const override;
+    void WaitInPlaceReads(DAddr addr, uint64_t size) override;
     void ServiceInPlaceWaits() override;
     void StopInPlaceWaits() override;
     void SignalReference() override;
@@ -108,14 +109,14 @@ public:
     void TiledCacheBarrier() override;
     void FlushCommands() override;
     bool AccelerateConditionalRendering() override;
-    bool TryFlushQueryResults(DAddr addr, u64 size) override;
+    bool TryFlushQueryResults(DAddr addr, uint64_t size) override;
 
 
 
 
     std::optional<FramebufferTextureInfo> AccelerateDisplay(const Tegra::FramebufferConfig& config,
-                                                            VAddr framebuffer_addr,
-                                                            u32 pixel_stride);
+                                                            DAddr framebuffer_addr,
+                                                            uint32_t pixel_stride);
 
 private:
     friend class VideoCommon::RasterizerCore<RasterizerVulkan>;
@@ -139,30 +140,30 @@ private:
     // clang-format on
     static constexpr bool FLUSH_AREAS_INCLUDE_BUFFERS = false;
 
-    void FlushQueryResults(DAddr addr, u64 size) {
+    void FlushQueryResults(DAddr addr, uint64_t size) {
         query_cache.FlushRegion(addr, size);
     }
-    [[nodiscard]] bool HasUnwrittenQueryResults(DAddr addr, u64 size) {
+    [[nodiscard]] bool HasUnwrittenQueryResults(DAddr addr, uint64_t size) {
         return query_cache.IsRegionGpuModified(addr, size);
     }
-    void DropQueryResults(DAddr addr, u64 size) {
+    void DropQueryResults(DAddr addr, uint64_t size) {
         query_cache.InvalidateRegion(addr, size);
     }
-    void DropQueryResultsOnCpuWrite(DAddr, u64) {}
-    [[nodiscard]] bool ProtectsQueryResults(DAddr addr, u64 size) const {
+    void DropQueryResultsOnCpuWrite(DAddr, uint64_t) {}
+    [[nodiscard]] bool ProtectsQueryResults(DAddr addr, uint64_t size) const {
         return query_cache.AwaitsProtectedResult(addr, size);
     }
     [[nodiscard]] bool HoldsQueryResultPage(DAddr page) const {
         return query_cache.HoldsResultPage(page);
     }
 
-    void OnCpuWriteOutsideBuffers(DAddr addr, u64 size);
+    void OnCpuWriteOutsideBuffers(DAddr addr, uint64_t size);
     void PrepareGuestSignal() {}
     void OnChannelCreated(Tegra::Control::ChannelState& channel) {
         query_cache.CreateChannel(channel);
     }
     void OnChannelBound(Tegra::Control::ChannelState& channel);
-    void BeforeChannelReleased(s32 channel_id) {
+    void BeforeChannelReleased(int32_t channel_id) {
         query_cache.EraseChannel(channel_id);
     }
     void OnFrameEnd();
@@ -227,10 +228,10 @@ private:
     StagingBufferPool staging_pool;
     VtgScratchAllocator indirect_scratch;
     /// Instances of the draw being prepared, zero when it cannot run its stages as compute
-    u32 vtg_instance_count{};
+    uint32_t vtg_instance_count{};
     /// The next draw running its stages as compute reads its arguments from GPU memory
     bool vtg_indirect{};
-    u32 vtg_indirect_instance_mask{};
+    uint32_t vtg_indirect_instance_mask{};
     DescriptorPool descriptor_pool;
     GuestDescriptorQueue guest_descriptor_queue;
     ComputePassDescriptorQueue compute_pass_descriptor_queue;
@@ -248,22 +249,22 @@ private:
     AccelerateDMA accelerate_dma;
     FenceManager fence_manager;
 
-    boost::container::static_vector<u32, MAX_IMAGE_VIEWS> image_view_indices;
+    boost::container::static_vector<uint32_t, MAX_IMAGE_VIEWS> image_view_indices;
     std::array<VideoCommon::ImageViewId, MAX_IMAGE_VIEWS> image_view_ids;
     boost::container::static_vector<VkSampler, MAX_TEXTURES> sampler_handles;
 
     /// Only between draws: a draw owns the locks it runs under
     bool draw_locks_kept{};
-    u32 draws_under_locks{};
-    static constexpr u32 MAX_DRAWS_UNDER_LOCKS = 64;
+    uint32_t draws_under_locks{};
+    static constexpr uint32_t MAX_DRAWS_UNDER_LOCKS = 64;
 
-    void WaitInPlaceTick(u64 tick);
+    void WaitInPlaceTick(uint64_t tick);
     /// Has the GPU thread submit `tick`, false when it stopped
-    bool RequestInPlaceSubmit(u64 tick);
+    bool RequestInPlaceSubmit(uint64_t tick);
 
     std::mutex in_place_wait_mutex;
     std::condition_variable in_place_wait_cv;
-    u64 in_place_submit_tick{};
+    uint64_t in_place_submit_tick{};
     bool in_place_waits_stopped{};
     std::atomic<bool> in_place_submit_requested{};
 
@@ -278,7 +279,7 @@ private:
     /// Graphics shaders wrote to buffers or images since the last idle barrier
     bool has_storage_writes{};
     VideoCommon::IR::BlockId previous_targets{};
-    u32 draw_counter = 0;
+    uint32_t draw_counter = 0;
     float depth_compare_offset = 0.0f;
 };
 

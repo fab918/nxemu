@@ -8,7 +8,7 @@
 
 #include "common/alignment.h"
 #include "yuzu_common/assert_format.h"
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "common/literals.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
@@ -76,14 +76,14 @@ StagingBufferPool::StagingBufferPool(const Device& device_, MemoryAllocator& mem
     if (device.HasDebuggingToolAttached()) {
         stream_buffer.SetObjectNameEXT("Stream Buffer");
     }
-    const std::span<u8> mapped = stream_buffer.Mapped();
+    const std::span<uint8_t> mapped = stream_buffer.Mapped();
     ASSERT_MSG(!mapped.empty(), "Stream buffer must be host visible!");
     SetStreamBuffer(std::move(stream_buffer), mapped, stream_size);
 }
 
 StagingBufferPool::~StagingBufferPool() = default;
 
-vk::Buffer StagingBufferPool::Allocate(size_t bytes, MemoryUsage usage, std::span<u8>& mapped) {
+vk::Buffer StagingBufferPool::Allocate(size_t bytes, MemoryUsage usage, std::span<uint8_t>& mapped) {
     VkBufferCreateInfo buffer_ci = {
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
         .pNext = nullptr,
@@ -114,7 +114,7 @@ vk::Buffer StagingBufferPool::Allocate(size_t bytes, MemoryUsage usage, std::spa
 
 void StagingBufferPool::ThrowOutOfMemory(size_t size, MemoryUsage usage) {
     LOG_CRITICAL(Render_Vulkan, "No memory for a {} byte staging buffer (usage {})", size,
-                 static_cast<u32>(usage));
+                 static_cast<uint32_t>(usage));
     throw vk::Exception(VK_ERROR_OUT_OF_DEVICE_MEMORY);
 }
 

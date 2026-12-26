@@ -18,7 +18,8 @@
 #include "yuzu_common/logging/log.h"
 #include <cstring>
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "video_settings.h"
 #include "yuzu_video_core/buffer_cache/buffer_cache.h"
 #include "yuzu_video_core/control/channel_state.h"
@@ -59,12 +60,12 @@ using VideoCommon::ImageViewType;
 namespace {
 // Any intervening state, query, barrier or render pass command ends the batch.
 struct IndexedDrawBatch {
-    static constexpr u32 MaxBatchCount = 64;
+    static constexpr uint32_t MaxBatchCount = 64;
     const GraphicsPipeline* pipeline;
-    u32 instances;
-    u32 first_instance;
-    u32 count;
-    u32 pad{};
+    uint32_t instances;
+    uint32_t first_instance;
+    uint32_t count;
+    uint32_t pad{};
 
     bool CanAppend(const IndexedDrawBatch& next) const noexcept {
         return pipeline == next.pipeline && instances == next.instances &&
@@ -80,18 +81,18 @@ struct IndexedDrawBatch {
             cmdbuf.DrawIndexed(draws[0].indexCount, instances, draws[0].firstIndex,
                                draws[0].vertexOffset, first_instance);
         } else {
-            cmdbuf.DrawMultiIndexed(draws, static_cast<u32>(draw_count), instances,
+            cmdbuf.DrawMultiIndexed(draws, static_cast<uint32_t>(draw_count), instances,
                                     first_instance);
         }
     }
 };
 
 struct DrawParams {
-    u32 base_instance;
-    u32 num_instances;
-    u32 base_vertex;
-    u32 num_vertices;
-    u32 first_index;
+    uint32_t base_instance;
+    uint32_t num_instances;
+    uint32_t base_vertex;
+    uint32_t num_vertices;
+    uint32_t first_index;
     bool is_indexed;
 };
 
@@ -99,7 +100,7 @@ DrawParams MakeDrawParams(const VideoCommon::IR::DrawArgs& args) {
     DrawParams params{
         .base_instance = args.base_instance,
         .num_instances = args.instance_count,
-        .base_vertex = args.indexed != 0 ? static_cast<u32>(args.base_vertex) : args.first,
+        .base_vertex = args.indexed != 0 ? static_cast<uint32_t>(args.base_vertex) : args.first,
         .num_vertices = args.count,
         .first_index = args.indexed != 0 ? args.first : 0,
         .is_indexed = args.indexed != 0,
@@ -241,7 +242,10 @@ void RasterizerVulkan::PrepareDraw(DrawArguments arguments, Func&& draw_func) {
                           .gpu_mapping_gen = gpu_memory ? gpu_memory->MappingGeneration() : 0,
                       });
     }
-    pipeline->Configure(is_indexed, is_indirect_draw);
+    pipeline = pipeline->Configure(is_indexed, is_indirect_draw);
+    if (!pipeline) {
+        return;
+    }
     image_write_stages |= pipeline->ImageWriteStages();
 
     UpdateDynamicStates(blocks);
@@ -251,7 +255,7 @@ void RasterizerVulkan::PrepareDraw(DrawArguments arguments, Func&& draw_func) {
     buffer_cache.CopySparseWrites();
     pipeline->EndDraw();
 
-    const u32 color_mask = blocks.blend->written_outputs;
+    const uint32_t color_mask = blocks.blend->written_outputs;
     const bool writes_depth =
         blocks.depth_stencil->depth_write != 0 || blocks.depth_stencil->stencil_test != 0;
     texture_cache.MarkRenderTargetsWritten(color_mask, writes_depth);
@@ -341,7 +345,7 @@ void RasterizerVulkan::TakeBlockChanges() {
     }
 }
 
-void RasterizerVulkan::Draw([[maybe_unused]] bool is_indexed, u32 instance_count) {
+void RasterizerVulkan::Draw([[maybe_unused]] bool is_indexed, uint32_t instance_count) {
     vtg_instance_count = instance_count;
     TakeBlockChanges();
     if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) [[unlikely]] {
@@ -356,7 +360,7 @@ void RasterizerVulkan::Draw([[maybe_unused]] bool is_indexed, u32 instance_count
         draw_params.first_index += buffer_cache_runtime.FirstIndexBias();
         if (draw_params.is_indexed && device.MaxMultiDrawCount() >= 2 &&
             pipeline->CanGroupDraws() && !ir_draw->transform_feedback->enable) {
-            const u32 max_batch =
+            const uint32_t max_batch =
                 std::min(device.MaxMultiDrawCount(), IndexedDrawBatch::MaxBatchCount);
             scheduler.RecordVariableBatch(
                 IndexedDrawBatch{
@@ -366,7 +370,7 @@ void RasterizerVulkan::Draw([[maybe_unused]] bool is_indexed, u32 instance_count
                     .count = 1,
                 },
                 VkMultiDrawIndexedInfoEXT{draw_params.first_index, draw_params.num_vertices,
-                                          static_cast<s32>(draw_params.base_vertex)},
+                                          static_cast<int32_t>(draw_params.base_vertex)},
                 max_batch);
             return;
         }
@@ -436,9 +440,9 @@ bool RasterizerVulkan::DrawIndirect() {
             }
             return;
         }
-        const std::pair<Buffer*, u32> indirect_buffer = buffer_cache.GetDrawIndirectBuffer();
+        const std::pair<Buffer*, uint32_t> indirect_buffer = buffer_cache.GetDrawIndirectBuffer();
         Buffer* const buffer = indirect_buffer.first;
-        const u32 offset = indirect_buffer.second;
+        const uint32_t offset = indirect_buffer.second;
         if (params.is_byte_count) {
             scheduler.Record([pipeline, buffer_obj = buffer->Handle(), offset,
                               stride = params.stride](vk::CommandBuffer cmdbuf) {
@@ -446,14 +450,14 @@ bool RasterizerVulkan::DrawIndirect() {
                     return;
                 }
                 cmdbuf.DrawIndirectByteCountEXT(1, 0, buffer_obj, offset, 0,
-                                                static_cast<u32>(stride));
+                                                static_cast<uint32_t>(stride));
             });
             return;
         }
         if (params.include_count) {
-            const std::pair<Buffer*, u32> count = buffer_cache.GetDrawIndirectCount();
+            const std::pair<Buffer*, uint32_t> count = buffer_cache.GetDrawIndirectCount();
             Buffer* const draw_buffer = count.first;
-            const u32 offset_base = count.second;
+            const uint32_t offset_base = count.second;
             const bool can_preconvert = device.GetDriverID() == VK_DRIVER_ID_MOLTENVK &&
                 !videoSettings.disable_buffer_reorder && params.is_indexed &&
                 params.max_draw_counts > 0 && params.max_draw_counts <= (1U << 20) &&
@@ -471,10 +475,10 @@ bool RasterizerVulkan::DrawIndirect() {
                     indirect_scratch.Allocate(params.max_draw_counts * 20);
                 indirect_count_pass->Convert(buffer->Handle(), offset, draw_buffer->Handle(),
                                             offset_base, converted, converted_offset,
-                                            static_cast<u32>(params.max_draw_counts),
-                                            static_cast<u32>(params.stride));
+                                            static_cast<uint32_t>(params.max_draw_counts),
+                                            static_cast<uint32_t>(params.stride));
                 scheduler.Record([pipeline, converted, converted_offset,
-                                  draws = static_cast<u32>(params.max_draw_counts)](
+                                  draws = static_cast<uint32_t>(params.max_draw_counts)](
                                      vk::CommandBuffer cmdbuf) {
                     if (pipeline->IsBuilt()) {
                         cmdbuf.DrawIndexedIndirect(converted, converted_offset, draws, 20);
@@ -491,11 +495,11 @@ bool RasterizerVulkan::DrawIndirect() {
                 if (params.is_indexed) {
                     cmdbuf.DrawIndexedIndirectCount(
                         buffer_obj, offset, draw_buffer_obj, offset_base,
-                        static_cast<u32>(params.max_draw_counts), static_cast<u32>(params.stride));
+                        static_cast<uint32_t>(params.max_draw_counts), static_cast<uint32_t>(params.stride));
                 } else {
                     cmdbuf.DrawIndirectCount(buffer_obj, offset, draw_buffer_obj, offset_base,
-                                             static_cast<u32>(params.max_draw_counts),
-                                             static_cast<u32>(params.stride));
+                                             static_cast<uint32_t>(params.max_draw_counts),
+                                             static_cast<uint32_t>(params.stride));
                 }
             });
             return;
@@ -507,11 +511,11 @@ bool RasterizerVulkan::DrawIndirect() {
             }
             if (params.is_indexed) {
                 cmdbuf.DrawIndexedIndirect(buffer_obj, offset,
-                                           static_cast<u32>(params.max_draw_counts),
-                                           static_cast<u32>(params.stride));
+                                           static_cast<uint32_t>(params.max_draw_counts),
+                                           static_cast<uint32_t>(params.stride));
             } else {
-                cmdbuf.DrawIndirect(buffer_obj, offset, static_cast<u32>(params.max_draw_counts),
-                                    static_cast<u32>(params.stride));
+                cmdbuf.DrawIndirect(buffer_obj, offset, static_cast<uint32_t>(params.max_draw_counts),
+                                    static_cast<uint32_t>(params.stride));
             }
         });
     });
@@ -552,14 +556,14 @@ void RasterizerVulkan::DrawTexture(const VideoCommon::IR::DrawTextureCommand& dr
     }
     // DrawTexture follows the same scissor selection and scaling as a regular draw.
     const VideoCommon::IR::ViewportsBlock& viewports = *ir_draw->viewports;
-    const u32 up_scale = dst_rescaling ? videoSettings.resolution_info.up_scale : 1U;
-    const u32 down_shift = dst_rescaling ? videoSettings.resolution_info.down_shift : 0U;
+    const uint32_t up_scale = dst_rescaling ? videoSettings.resolution_info.up_scale : 1U;
+    const uint32_t down_shift = dst_rescaling ? videoSettings.resolution_info.down_shift : 0U;
     std::optional<VkRect2D> scissor;
     if (viewports.whole_render_area != 0) {
         scissor = RenderAreaScissor(viewports, up_scale, down_shift);
     } else if ((viewports.scissor_mask & 1) != 0) {
         const VideoCommon::IR::ViewportsBlock::Scissor& src = viewports.scissors[0];
-        // Reject empty or reversed bounds before GetScissorState converts the extent to u32.
+        // Reject empty or reversed bounds before GetScissorState converts the extent to uint32_t.
         if (src.max_x <= src.min_x || src.max_y <= src.min_y) {
             scissor = VkRect2D{};
         } else {
@@ -583,7 +587,7 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
     query_cache.CounterEnable(VideoCommon::QueryType::ZPassPixelCount64,
                               ir_draw->raster->count_samples != 0);
 
-    const u32 layer_count = command.layer_count;
+    const uint32_t layer_count = command.layer_count;
     const bool use_color = command.color_mask != 0;
     const bool use_depth = command.depth;
     const bool use_stencil = command.stencil;
@@ -599,10 +603,10 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
     texture_cache.UpdateRenderTargets(true, &command);
     const Framebuffer* framebuffer = texture_cache.GetFramebuffer();
     const VkExtent2D render_area = framebuffer->RenderArea();
-    const u32 color_write_mask = use_color ? (1U << command.target) : 0;
-    const u32 color_scratch_mask = framebuffer->ColorScratchMask(color_write_mask);
-    u32 up_scale = 1;
-    u32 down_shift = 0;
+    const uint32_t color_write_mask = use_color ? (1U << command.target) : 0;
+    const uint32_t color_scratch_mask = framebuffer->ColorScratchMask(color_write_mask);
+    uint32_t up_scale = 1;
+    uint32_t down_shift = 0;
     if (texture_cache.IsRescaling()) {
         up_scale = videoSettings.resolution_info.up_scale;
         down_shift = videoSettings.resolution_info.down_shift;
@@ -612,8 +616,8 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
     VkRect2D default_scissor;
     default_scissor.offset.x = 0;
     default_scissor.offset.y = 0;
-    default_scissor.extent.width = std::numeric_limits<s32>::max();
-    default_scissor.extent.height = std::numeric_limits<s32>::max();
+    default_scissor.extent.width = std::numeric_limits<int32_t>::max();
+    default_scissor.extent.height = std::numeric_limits<int32_t>::max();
 
     VkClearRect clear_rect{
         .rect = command.use_scissor
@@ -640,7 +644,7 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
         clear_rect.rect.extent.height == render_area.height && clear_rect.baseArrayLayer == 0 &&
         clear_rect.layerCount >= framebuffer->Layers();
 
-    const u32 color_attachment = command.target;
+    const uint32_t color_attachment = command.target;
     if (use_color && framebuffer->HasAspectColorBit(color_attachment)) {
         const VideoCore::Surface::PixelFormat format =
             ir_draw->targets->output_formats[color_attachment];
@@ -652,7 +656,7 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
             // Clear registers contain raw float/int/uint bits selected by the target format.
             // Copying the words also preserves integer values whose float view is a NaN.
             std::memcpy(clear_value.color.float32, command.color.data(),
-                        command.color.size() * sizeof(f32));
+                        command.color.size() * sizeof(float));
         } else {
             // For an integer target the clear registers hold the integer's bits: each channel
             // keeps its low bits, sign-extended for a signed format
@@ -661,13 +665,13 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
                 if (format == VideoCore::Surface::PixelFormat::A2B10G10R10_UINT && i == 3) {
                     bits = 2;
                 }
-                const u32 raw = std::bit_cast<u32>(command.color[i]);
-                const u32 mask = bits >= 32 ? ~u32{0} : (u32{1} << bits) - 1;
+                const uint32_t raw = std::bit_cast<uint32_t>(command.color[i]);
+                const uint32_t mask = bits >= 32 ? ~uint32_t{0} : (uint32_t{1} << bits) - 1;
                 if (!is_signed) {
                     clear_value.color.uint32[i] = raw & mask;
                 } else {
-                    const u32 sign = bits >= 32 ? 0 : u32{1} << (bits - 1);
-                    clear_value.color.int32[i] = static_cast<s32>(((raw & mask) ^ sign) - sign);
+                    const uint32_t sign = bits >= 32 ? 0 : uint32_t{1} << (bits - 1);
+                    clear_value.color.int32[i] = static_cast<int32_t>(((raw & mask) ^ sign) - sign);
                 }
             }
         }
@@ -693,15 +697,15 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
                 });
             }
         } else {
-            const u8 color_mask = static_cast<u8>(command.color_mask);
+            const uint8_t color_mask = static_cast<uint8_t>(command.color_mask);
             Region2D dst_region = {
                 Offset2D{.x = clear_rect.rect.offset.x, .y = clear_rect.rect.offset.y},
                 Offset2D{.x = clear_rect.rect.offset.x +
-                              static_cast<s32>(clear_rect.rect.extent.width),
+                              static_cast<int32_t>(clear_rect.rect.extent.width),
                          .y = clear_rect.rect.offset.y +
-                              static_cast<s32>(clear_rect.rect.extent.height)}};
+                              static_cast<int32_t>(clear_rect.rect.extent.height)}};
             if (device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
-                for (u32 layer = 0; layer < clear_rect.layerCount; ++layer) {
+                for (uint32_t layer = 0; layer < clear_rect.layerCount; ++layer) {
                     const Framebuffer* clear_framebuffer = texture_cache.GetClearFramebuffer(
                         color_attachment, clear_rect.baseArrayLayer + layer);
                     blit_image.ClearColor(clear_framebuffer, color_mask, clear_value.color, format,
@@ -734,28 +738,28 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
         stencil.write_mask != 0) {
         Region2D dst_region = {
             Offset2D{.x = clear_rect.rect.offset.x, .y = clear_rect.rect.offset.y},
-            Offset2D{.x = clear_rect.rect.offset.x + static_cast<s32>(clear_rect.rect.extent.width),
+            Offset2D{.x = clear_rect.rect.offset.x + static_cast<int32_t>(clear_rect.rect.extent.width),
                      .y = clear_rect.rect.offset.y +
-                          static_cast<s32>(clear_rect.rect.extent.height)}};
+                          static_cast<int32_t>(clear_rect.rect.extent.height)}};
         if (device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
-            for (u32 layer = 0; layer < clear_rect.layerCount; ++layer) {
+            for (uint32_t layer = 0; layer < clear_rect.layerCount; ++layer) {
                 const Framebuffer* clear_framebuffer = texture_cache.GetClearFramebuffer(
                     Maxwell::NumRenderTargets, clear_rect.baseArrayLayer + layer);
                 blit_image.ClearDepthStencil(clear_framebuffer, use_depth, command.depth_value,
-                                             static_cast<u8>(stencil.write_mask),
+                                             static_cast<uint8_t>(stencil.write_mask),
                                              command.stencil_value, stencil.compare_mask,
                                              dst_region);
             }
         } else {
             blit_image.ClearDepthStencil(
-                framebuffer, use_depth, command.depth_value, static_cast<u8>(stencil.write_mask),
+                framebuffer, use_depth, command.depth_value, static_cast<uint8_t>(stencil.write_mask),
                 command.stencil_value, stencil.compare_mask, dst_region);
         }
     } else {
         VkClearValue clear_value{};
         clear_value.depthStencil.depth = command.depth_value;
         clear_value.depthStencil.stencil = command.stencil_value;
-        u32 clear_bits = 0;
+        uint32_t clear_bits = 0;
         if ((aspect_flags & VK_IMAGE_ASPECT_DEPTH_BIT) != 0) {
             clear_bits |= RenderPassKey::CLEAR_DEPTH;
         }
@@ -785,7 +789,7 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
     FlushWork(nullptr);
     gpu_memory->FlushCaching();
 
-    ComputePipeline* const pipeline{pipeline_cache.CurrentComputePipeline(command)};
+    ComputePipeline* pipeline{pipeline_cache.CurrentComputePipeline(command)};
     if (!pipeline) {
         return;
     }
@@ -817,8 +821,11 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
                       });
     }
     ComputeDispatchAccesses& dispatch_accesses = compute_accesses;
-    pipeline->Configure(command, *gpu_memory, scheduler, buffer_cache, texture_cache,
-                        dispatch_accesses);
+    pipeline = pipeline->Configure(command, *gpu_memory, scheduler, buffer_cache, texture_cache,
+                                   dispatch_accesses);
+    if (!pipeline) {
+        return;
+    }
     // Converting or rescaling an image draws it, which leaves a render pass open
     end_render_pass();
     // Compute write visibility is published lazily by Scheduler::PendingCompute() on the first
@@ -829,20 +836,20 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
 
     const auto update_images_written_by_buffers = [this] {
         buffer_cache.ForEachWrittenComputeStorageBuffer(
-            [this](auto& buffer, u32 offset, DAddr address, u32 size) {
+            [this](auto& buffer, uint32_t offset, DAddr address, uint32_t size) {
                 texture_cache.UpdateImagesFromBuffer(address, size, buffer.Handle(), offset);
             });
     };
 
     if (command.indirect_address) {
-        constexpr u32 argument_bytes = VideoCommon::IR::ComputeCommand::ArgumentBytes;
+        constexpr uint32_t argument_bytes = VideoCommon::IR::ComputeCommand::ArgumentBytes;
         static constexpr VideoCommon::ObtainBufferSynchronize sync_info = VideoCommon::ObtainBufferSynchronize::FullSynchronize;
         // The parameters are only read, what the GPU wrote there still has to reach the guest
         const VideoCommon::ObtainBufferOperation post_op = VideoCommon::ObtainBufferOperation::DoNothing;
-        const std::pair<Buffer*, u32> indirect_pair =
+        const std::pair<Buffer*, uint32_t> indirect_pair =
             buffer_cache.ObtainBuffer(*command.indirect_address, argument_bytes, sync_info, post_op);
         Buffer* const buffer = indirect_pair.first;
-        const u32 offset = indirect_pair.second;
+        const uint32_t offset = indirect_pair.second;
         // The dispatch reads its parameters later in this command buffer. An upload reordered
         // before it would replace parameters an earlier shader wrote.
         buffer->MarkUsage(offset, argument_bytes);
@@ -903,12 +910,12 @@ void RasterizerVulkan::Query(const VideoCommon::IR::QueryCommand& command) {
                               coherence_manager.DependenciesEnabled() ? scheduler.CurrentTick() : 0);
 }
 
-bool RasterizerVulkan::HasPendingResult(DAddr addr, u64 size) {
+bool RasterizerVulkan::HasPendingResult(DAddr addr, uint64_t size) {
     return query_cache.AwaitsProtectedResult(addr, size) && query_cache.HasPendingResult(addr, size);
 }
 
-void RasterizerVulkan::GpuWrittenResults(DAddr addr, u64 size,
-                                         std::vector<std::pair<DAddr, u64>>& ranges) {
+void RasterizerVulkan::GpuWrittenResults(DAddr addr, uint64_t size,
+                                         std::vector<std::pair<DAddr, uint64_t>>& ranges) {
     // Only results kept unreadable by the CPU can be pending once the guest moved on
     if (!query_cache.AwaitsProtectedResult(addr, size)) {
         return;
@@ -916,12 +923,12 @@ void RasterizerVulkan::GpuWrittenResults(DAddr addr, u64 size,
     query_cache.HostSyncedResults(addr, size, ranges);
 }
 
-void RasterizerVulkan::WaitInPlaceReads(DAddr addr, u64 size) {
+void RasterizerVulkan::WaitInPlaceReads(DAddr addr, uint64_t size) {
     // Kept descriptors read a buffer in place again without binding it, in later ticks than its
     // hold: wait for all the work recorded so far, once for the range
     bool waited = false;
-    u64 waited_tick{};
-    buffer_cache.WaitInPlaceReads(addr, size, [&](u64 hold_tick) {
+    uint64_t waited_tick{};
+    buffer_cache.WaitInPlaceReads(addr, size, [&](uint64_t hold_tick) {
         if (waited && hold_tick <= waited_tick) {
             return;
         }
@@ -931,7 +938,7 @@ void RasterizerVulkan::WaitInPlaceReads(DAddr addr, u64 size) {
     });
 }
 
-void RasterizerVulkan::WaitInPlaceTick(u64 tick) {
+void RasterizerVulkan::WaitInPlaceTick(uint64_t tick) {
     if (scheduler.IsFree(tick)) {
         return;
     }
@@ -958,7 +965,7 @@ void RasterizerVulkan::WaitInPlaceTick(u64 tick) {
     scheduler.GetMasterSemaphore().Wait(tick);
 }
 
-bool RasterizerVulkan::RequestInPlaceSubmit(u64 tick) {
+bool RasterizerVulkan::RequestInPlaceSubmit(uint64_t tick) {
     Common::LockOrder::Wait(this, Common::LockOrder::GpuExecution);
     std::unique_lock lock{in_place_wait_mutex};
     if (in_place_waits_stopped) {
@@ -981,7 +988,7 @@ void RasterizerVulkan::ServiceInPlaceWaits() {
     if (!in_place_submit_requested.load(std::memory_order_acquire)) [[likely]] {
         return;
     }
-    u64 tick;
+    uint64_t tick;
     {
         std::scoped_lock lock{in_place_wait_mutex};
         in_place_submit_requested.store(false, std::memory_order_relaxed);
@@ -1005,7 +1012,7 @@ void RasterizerVulkan::StopInPlaceWaits() {
     in_place_wait_cv.notify_all();
 }
 
-bool RasterizerVulkan::IsCachedOnlyForQueryResults(DAddr addr, u64 size) const {
+bool RasterizerVulkan::IsCachedOnlyForQueryResults(DAddr addr, uint64_t size) const {
     // A page held for results holds one cached count, added before its bit is set and
     // removed after it is cleared
     const DAddr end = addr + size;
@@ -1193,7 +1200,7 @@ void RasterizerVulkan::TiledCacheBarrier() {
     }
 }
 
-void RasterizerVulkan::OnCpuWriteOutsideBuffers(DAddr addr, u64 size) {
+void RasterizerVulkan::OnCpuWriteOutsideBuffers(DAddr addr, uint64_t size) {
     if (coherence_mode == VideoCommon::Coherence::ManagerMode::Verify) [[unlikely]] {
         (void)coherence_manager.CheckDeviceCpuWrite(device_memory, addr, size, false, false, true);
     }
@@ -1251,12 +1258,12 @@ bool RasterizerVulkan::AccelerateConditionalRendering() {
     return false;
 }
 
-bool RasterizerVulkan::TryFlushQueryResults(DAddr addr, u64 size) {
+bool RasterizerVulkan::TryFlushQueryResults(DAddr addr, uint64_t size) {
     return query_cache.TryWriteResults(addr, size);
 }
 
 std::optional<FramebufferTextureInfo> RasterizerVulkan::AccelerateDisplay(
-    const Tegra::FramebufferConfig& config, DAddr framebuffer_addr, u32 pixel_stride) {
+    const Tegra::FramebufferConfig& config, DAddr framebuffer_addr, uint32_t pixel_stride) {
     if (!framebuffer_addr) {
         return {};
     }
@@ -1291,17 +1298,17 @@ std::optional<FramebufferTextureInfo> RasterizerVulkan::AccelerateDisplay(
 
 void RasterizerVulkan::FlushWork(const VideoCommon::IR::DrawBlocks* draw) {
 #ifdef ANDROID
-    static constexpr u32 DRAWS_TO_DISPATCH = 1024;
+    static constexpr uint32_t DRAWS_TO_DISPATCH = 1024;
 #else
-    static constexpr u32 DRAWS_TO_DISPATCH = 4096;
+    static constexpr uint32_t DRAWS_TO_DISPATCH = 4096;
 #endif // ANDROID
 
-    static constexpr u32 DRAWS_TO_SUBMIT_BETWEEN_PASSES = 64;
+    static constexpr uint32_t DRAWS_TO_SUBMIT_BETWEEN_PASSES = 64;
 
     // Tile-based GPUs process a pass's geometry before its pixels, so long passes that are
     // cheap to split (shadow maps and other small targets) are submitted in pieces.
-    static constexpr u32 DRAWS_TO_SUBMIT_CHEAP_PASS = 128;
-    static constexpr u64 CHEAP_PASS_MAX_SPLIT_COST = 300'000;
+    static constexpr uint32_t DRAWS_TO_SUBMIT_CHEAP_PASS = 128;
+    static constexpr uint64_t CHEAP_PASS_MAX_SPLIT_COST = 300'000;
 
     // Keep successive IR passes in one submission while work is already queued.
     // A changed target block is only a scheduling hint. Guest ordering, memory
@@ -1310,10 +1317,10 @@ void RasterizerVulkan::FlushWork(const VideoCommon::IR::DrawBlocks* draw) {
     const VideoCommon::IR::BlockId next = draw ? draw->command.blocks[targets] : 0;
     const bool boundary = next != std::exchange(previous_targets, next);
     if (boundary && draw_counter >= DRAWS_TO_SUBMIT_BETWEEN_PASSES) {
-        const u64 tick = scheduler.CurrentTick();
+        const uint64_t tick = scheduler.CurrentTick();
         // Leave one submission queued ahead of the GPU. Completed ticks can be
         // stale, so bound the delay even when the completion cache lags.
-        constexpr u32 max_batch = 4 * DRAWS_TO_SUBMIT_BETWEEN_PASSES;
+        constexpr uint32_t max_batch = 4 * DRAWS_TO_SUBMIT_BETWEEN_PASSES;
         if (tick <= 2 || scheduler.IsFree(tick - 2) || draw_counter >= max_batch ||
             device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
             if (scheduler.HasRecordedWork()) {
@@ -1367,23 +1374,23 @@ bool AccelerateDMA::AcceptsImageRows(const Image& image, const VideoCommon::IR::
     if (!image.CanPackDepthStencil()) {
         return true;
     }
-    const u64 bpp = operand.bytes_per_pixel;
+    const uint64_t bpp = operand.bytes_per_pixel;
     return IsD24S8DmaLayout(bpp * copy.length_x, bpp * buffer.pitch,
                             bpp * operand.params.origin.x) &&
            buffer.address % 4 == 0;
 }
 
 bool AccelerateDMA::AcceptsImageCopy(const Image& image, const VideoCommon::BufferImageCopy& copy,
-                                     u64 buffer_size) {
+                                     uint64_t buffer_size) {
     if (!image.CanPackDepthStencil()) {
         return true;
     }
-    const u32 level = static_cast<u32>(copy.image_subresource.base_level);
+    const uint32_t level = static_cast<uint32_t>(copy.image_subresource.base_level);
     return copy.image_extent.height <= copy.buffer_image_height &&
-           u64{copy.buffer_row_length} * copy.image_extent.height * 4 <= buffer_size &&
-           u64{static_cast<u32>(copy.image_offset.x)} + copy.image_extent.width <=
+           uint64_t{copy.buffer_row_length} * copy.image_extent.height * 4 <= buffer_size &&
+           uint64_t{static_cast<uint32_t>(copy.image_offset.x)} + copy.image_extent.width <=
                std::max(image.info.size.width >> level, 1U) &&
-           u64{static_cast<u32>(copy.image_offset.y)} + copy.image_extent.height <=
+           uint64_t{static_cast<uint32_t>(copy.image_offset.y)} + copy.image_extent.height <=
                std::max(image.info.size.height >> level, 1U);
 }
 

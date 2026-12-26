@@ -1,3 +1,4 @@
+#include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/host1x/ffmpeg/device_cache.h"
 #include "render_window.h"
 #include "video_manager.h"
@@ -137,7 +138,7 @@ bool VideoManager::ProcessShaderProfile(const ShaderProfileTask & task, IShaderP
         options.drop_unconfirmed = !task.keep_unconfirmed;
         options.compact = task.compact;
         options.allow_partial = true;
-        options.progress = [&](const char * phase, u64 done, u64 total) { return progress.ProfileProgress(phase, done, total); };
+        options.progress = [&](const char * phase, uint64_t done, uint64_t total) { return progress.ProfileProgress(phase, done, total); };
         const VideoCommon::ShaderProfile::ExportReport r = VideoCommon::ShaderProfile::Export(options);
         result = {r.programs, r.environments, r.graphics, r.compute, r.unresolved, r.missing, r.reused, r.bytes, r.seconds};
         result.inherited = r.inherited;
@@ -291,7 +292,7 @@ struct VideoManager::Impl
             }
             else if (videoSettings.use_disk_shader_cache && !stop_token.stop_requested())
             {
-                const u64 program_id = m_modules.OperatingSystem().GetProgramId();
+                const uint64_t program_id = m_modules.OperatingSystem().GetProgramId();
                 try {
                     const VideoCommon::ShaderProfile::LoadedContentDescription content = VideoCommon::ShaderProfile::DescribeLoadedContent(m_modules.Systemloader(), program_id);
                     if (!content.context.empty()) {
@@ -468,8 +469,8 @@ uint32_t VideoManager::Host1xAllocatorAllocate(uint32_t size)
 {
     const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire();
     std::scoped_lock memory_lock{impl->m_host1x->MemoryMutex()};
-    Common::FlatAllocator<u32, 0, 32> & gmmu_allocator = impl->m_host1x->Allocator();
-    const uint32_t result = gmmu_allocator.Allocate(static_cast<u32>(size));
+    Common::FlatAllocator<uint32_t, 0, 32> & gmmu_allocator = impl->m_host1x->Allocator();
+    const uint32_t result = gmmu_allocator.Allocate(static_cast<uint32_t>(size));
     if (capture)
     {
         capture->Write(VideoCapture::Rec::Host1xAllocatorAllocate, result, size);
@@ -672,8 +673,8 @@ bool VideoManager::MapToTouchScreen(float windowX, float windowY, float & touchX
     {
         return false;
     }
-    const u32 framebufferX = static_cast<u32>(std::max(windowX, 0.0f));
-    const u32 framebufferY = static_cast<u32>(std::max(windowY, 0.0f));
+    const uint32_t framebufferX = static_cast<uint32_t>(std::max(windowX, 0.0f));
+    const uint32_t framebufferY = static_cast<uint32_t>(std::max(windowY, 0.0f));
     std::tie(touchX, touchY) = impl->m_emuWindow->MapToTouchScreen(framebufferX, framebufferY);
     return true;
 }
@@ -837,7 +838,7 @@ RasterizerDownloadArea VideoManager::HandleRasterizerDownload(const uint8_t * po
     {
         return current_area;
     }
-    thread_local Common::ScratchBuffer<u32> scratch;
+    thread_local Common::ScratchBuffer<uint32_t> scratch;
     RasterizerDownloadArea area = current_area;
     impl->m_host1x->MemoryManager().ApplyOpOnPointer(pointer, scratch, [&](DAddr address) {
         const DAddr end_address = address + size;
@@ -883,7 +884,7 @@ void VideoManager::HandleRasterizerWrite(const uint8_t * pointer, uint64_t size,
         return;
     }
     constexpr uint64_t page_bits = 12;
-    thread_local Common::ScratchBuffer<u32> scratch;
+    thread_local Common::ScratchBuffer<uint32_t> scratch;
     impl->m_host1x->MemoryManager().ApplyOpOnPointer(pointer, scratch, [&](DAddr address) {
         const uint64_t subaddress = address >> page_bits;
         // A fence may signal before a download it protects is published: a store must land
@@ -916,7 +917,7 @@ void VideoManager::HandleRasterizerWrite(const uint8_t * pointer, uint64_t size,
 
 void VideoManager::HandleRasterizerCoarseWrite(const uint8_t * pointer, uint64_t size, RasterizerDirtyCollect collect, void * user_data)
 {
-    thread_local Common::ScratchBuffer<u32> scratch;
+    thread_local Common::ScratchBuffer<uint32_t> scratch;
     impl->m_host1x->MemoryManager().ApplyOpOnPointer(pointer, scratch, [&](DAddr address) {
         collect(address, size, user_data);
     });
@@ -1078,7 +1079,7 @@ void VideoManager::InvalidateMemory(const uint8_t * pointer, uint64_t size)
     {
         return;
     }
-    thread_local Common::ScratchBuffer<u32> scratch;
+    thread_local Common::ScratchBuffer<uint32_t> scratch;
     impl->m_host1x->MemoryManager().ApplyOpOnPointer(pointer, scratch, [&](DAddr address) {
         impl->m_gpuCore->InvalidateRegion(address, size);
     });
@@ -1099,7 +1100,7 @@ uint64_t VideoManager::InvalidateNceMemory(const uint8_t * pointer, uint64_t siz
     constexpr DAddr device_limit = DAddr{1} << Tegra::MaxwellDeviceMemoryManager::AS_BITS;
     uint64_t min_invalidated = max_coalesce_size;
     bool any = false;
-    thread_local Common::ScratchBuffer<u32> scratch;
+    thread_local Common::ScratchBuffer<uint32_t> scratch;
     Tegra::MaxwellDeviceMemoryManager & device_memory = impl->m_host1x->MemoryManager();
     device_memory.ApplyOpOnPointer(pointer, scratch, [&](DAddr address) {
         any = true;
@@ -1115,7 +1116,7 @@ uint64_t VideoManager::InvalidateNceMemory(const uint8_t * pointer, uint64_t siz
         {
             const DAddr next_addr = address + size + ahead;
             const uint8_t * const next_ptr = pointer + size + ahead;
-            if (next_addr >= device_limit || device_memory.GetPointer<u8>(next_addr) != next_ptr ||
+            if (next_addr >= device_limit || device_memory.GetPointer<uint8_t>(next_addr) != next_ptr ||
                 !device_memory.HasSingleDeviceMapping(next_ptr, next_addr))
             {
                 break;

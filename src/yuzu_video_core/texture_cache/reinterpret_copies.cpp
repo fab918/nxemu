@@ -19,8 +19,8 @@ bool ValidSubresource(const SubresourceLayers& sub, const ImageInfo& info) {
 
 bool IsInside(const Offset3D& offset, const Extent3D& size) {
     return offset.x >= 0 && offset.y >= 0 && offset.z >= 0 &&
-           static_cast<u32>(offset.x) < size.width && static_cast<u32>(offset.y) < size.height &&
-           static_cast<u32>(offset.z) < size.depth;
+           static_cast<uint32_t>(offset.x) < size.width && static_cast<uint32_t>(offset.y) < size.height &&
+           static_cast<uint32_t>(offset.z) < size.depth;
 }
 
 Extent3D HostSize(const ImageBase& image, const Settings::ResolutionScalingInfo& resolution) {
@@ -49,12 +49,12 @@ ReinterpretCopies MakeReinterpretCopies(const ImageInfo& dst, Extent3D dst_size,
     using VideoCore::Surface::DefaultBlockWidth;
 
     ReinterpretCopies result;
-    const u32 src_unit = BytesPerBlock(src.format) / DefaultBlockWidth(src.format);
-    const u32 dst_unit = BytesPerBlock(dst.format) / DefaultBlockWidth(dst.format);
+    const uint32_t src_unit = BytesPerBlock(src.format) / DefaultBlockWidth(src.format);
+    const uint32_t dst_unit = BytesPerBlock(dst.format) / DefaultBlockWidth(dst.format);
     if (src_unit == 0 || dst_unit == 0) {
         return result;
     }
-    const u32 dst_granularity = src_unit / std::gcd(src_unit, dst_unit);
+    const uint32_t dst_granularity = src_unit / std::gcd(src_unit, dst_unit);
     result.reserve(copies.size());
     for (ImageCopy copy : copies) {
         if (!ValidSubresource(copy.src_subresource, src) ||
@@ -66,31 +66,31 @@ ReinterpretCopies MakeReinterpretCopies(const ImageInfo& dst, Extent3D dst_size,
         if (!IsInside(copy.src_offset, src_mip) || !IsInside(copy.dst_offset, dst_mip)) {
             continue;
         }
-        const u64 src_byte_offset = static_cast<u64>(copy.src_offset.x) * src_unit;
+        const uint64_t src_byte_offset = static_cast<uint64_t>(copy.src_offset.x) * src_unit;
         if (src_byte_offset % dst_unit != 0) {
             continue;
         }
-        const u64 available_src_bytes =
-            static_cast<u64>(src_mip.width - copy.src_offset.x) * src_unit;
+        const uint64_t available_src_bytes =
+            static_cast<uint64_t>(src_mip.width - copy.src_offset.x) * src_unit;
         copy.extent.width = std::min({
             copy.extent.width,
-            static_cast<u32>(available_src_bytes / dst_unit),
-            dst_mip.width - static_cast<u32>(copy.dst_offset.x),
+            static_cast<uint32_t>(available_src_bytes / dst_unit),
+            dst_mip.width - static_cast<uint32_t>(copy.dst_offset.x),
         });
         // Each copied source row must occupy exactly the bytes written to the destination row.
         // Otherwise the last texel can read uninitialized scratch.
         copy.extent.width -= copy.extent.width % dst_granularity;
         copy.extent.height = std::min({
             copy.extent.height,
-            src_mip.height - static_cast<u32>(copy.src_offset.y),
-            dst_mip.height - static_cast<u32>(copy.dst_offset.y),
+            src_mip.height - static_cast<uint32_t>(copy.src_offset.y),
+            dst_mip.height - static_cast<uint32_t>(copy.dst_offset.y),
         });
         copy.extent.depth = std::min({
             copy.extent.depth,
-            src_mip.depth - static_cast<u32>(copy.src_offset.z),
-            dst_mip.depth - static_cast<u32>(copy.dst_offset.z),
+            src_mip.depth - static_cast<uint32_t>(copy.src_offset.z),
+            dst_mip.depth - static_cast<uint32_t>(copy.dst_offset.z),
         });
-        const s32 layers = std::min({
+        const int32_t layers = std::min({
             copy.src_subresource.num_layers,
             copy.dst_subresource.num_layers,
             src.resources.layers - copy.src_subresource.base_layer,
@@ -98,7 +98,7 @@ ReinterpretCopies MakeReinterpretCopies(const ImageInfo& dst, Extent3D dst_size,
         });
         copy.src_subresource.num_layers = layers;
         copy.dst_subresource.num_layers = layers;
-        copy.src_offset.x = static_cast<s32>(src_byte_offset / dst_unit);
+        copy.src_offset.x = static_cast<int32_t>(src_byte_offset / dst_unit);
         if (copy.extent.width != 0 && copy.extent.height != 0 && copy.extent.depth != 0) {
             result.push_back(copy);
         }

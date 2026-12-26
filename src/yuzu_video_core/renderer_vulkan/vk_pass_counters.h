@@ -21,7 +21,7 @@
 
 #include <fmt/format.h>
 
-#include "yuzu_common/common_types.h"
+#include <cstdint>
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
 namespace Vulkan {
@@ -31,10 +31,10 @@ namespace Vulkan {
 class PassCounters {
 public:
     /// Bits of the attachments a draw writes: the color slots, then depth and stencil
-    static constexpr u32 DEPTH_STENCIL = 1U << 8;
-    static constexpr u32 ALL = ~0U;
+    static constexpr uint32_t DEPTH_STENCIL = 1U << 8;
+    static constexpr uint32_t ALL = ~0U;
 
-    void Begin(VkFramebuffer framebuffer, u64 pixels, u32 images) {
+    void Begin(VkFramebuffer framebuffer, uint64_t pixels, uint32_t images) {
         ++passes;
         if (framebuffer == last_framebuffer && last_end) {
             // Nothing was drawn elsewhere: the pass goes on after an interruption
@@ -53,13 +53,13 @@ public:
         written = ALL;
     }
 
-    void Draw(u32 written_attachments) {
+    void Draw(uint32_t written_attachments) {
         ++total_draws;
         ++draws;
         written |= written_attachments;
     }
 
-    void End(const std::source_location& where, u32 color_mask, bool has_depth) {
+    void End(const std::source_location& where, uint32_t color_mask, bool has_depth) {
         last_end = &ends[{where.file_name(), where.line()}];
         last_end->function = where.function_name();
         ++last_end->passes;
@@ -68,8 +68,8 @@ public:
         if (written == ALL) {
             return;
         }
-        u32 unwritten = has_depth && (written & DEPTH_STENCIL) == 0 ? 1U : 0U;
-        unwritten += static_cast<u32>(std::popcount(color_mask & ~written));
+        uint32_t unwritten = has_depth && (written & DEPTH_STENCIL) == 0 ? 1U : 0U;
+        unwritten += static_cast<uint32_t>(std::popcount(color_mask & ~written));
         unwritten_pixels += attachment_pixels * unwritten;
     }
 
@@ -78,7 +78,7 @@ public:
         if (++frames < REPORT_FRAMES) {
             return {};
         }
-        const auto per_frame = [this](u64 value) {
+        const auto per_frame = [this](uint64_t value) {
             return static_cast<double>(value) / static_cast<double>(frames);
         };
         std::string text = fmt::format(
@@ -101,29 +101,29 @@ public:
     }
 
 private:
-    static constexpr u64 REPORT_FRAMES = 60;
+    static constexpr uint64_t REPORT_FRAMES = 60;
 
-    using Location = std::pair<const char*, u32>;
+    using Location = std::pair<const char*, uint32_t>;
     struct PassEnd {
         const char* function{};
-        u64 passes{};
-        u64 resumed{};
-        u64 reloaded_pixels{};
+        uint64_t passes{};
+        uint64_t resumed{};
+        uint64_t reloaded_pixels{};
     };
 
     std::map<Location, PassEnd> ends;
     PassEnd* last_end{};
     VkFramebuffer last_framebuffer{};
-    u64 frames{};
-    u64 passes{};
-    u64 single_draw_passes{};
-    u64 total_draws{};
-    u64 stored_pixels{};
-    u64 unwritten_pixels{};
-    u64 attachment_pixels{};
-    u32 num_images{};
-    u32 written{};
-    u32 draws{};
+    uint64_t frames{};
+    uint64_t passes{};
+    uint64_t single_draw_passes{};
+    uint64_t total_draws{};
+    uint64_t stored_pixels{};
+    uint64_t unwritten_pixels{};
+    uint64_t attachment_pixels{};
+    uint32_t num_images{};
+    uint32_t written{};
+    uint32_t draws{};
 };
 
 } // namespace Vulkan
