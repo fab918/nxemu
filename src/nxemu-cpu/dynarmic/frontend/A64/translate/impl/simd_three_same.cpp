@@ -837,6 +837,26 @@ bool TranslatorVisitor::SQSHL_reg_2(bool Q, Imm<2> size, Vec Vm, Vec Vn, Vec Vd)
     return SaturatingShiftLeft(*this, Q, size, Vm, Vn, Vd, Signedness::Signed);
 }
 
+// Left shifts saturate, right shifts round
+bool TranslatorVisitor::SQRSHL_2(bool Q, Imm<2> size, Vec Vm, Vec Vn, Vec Vd) {
+    if (size == 0b11 && !Q) {
+        return ReservedValue();
+    }
+
+    const size_t esize = 8 << size.ZeroExtend();
+    const size_t datasize = Q ? 128 : 64;
+
+    const IR::U128 operand = V(datasize, Vn);
+    const IR::U128 shift = V(datasize, Vm);
+    // The shift is the signed low byte of each element
+    const IR::U128 is_right = ir.VectorArithmeticShiftRight(esize, ir.VectorLogicalShiftLeft(esize, shift, static_cast<u8>(esize - 8)), static_cast<u8>(esize - 1));
+    const IR::U128 left = ir.VectorSignedSaturatedShiftLeft(esize, operand, shift);
+    const IR::U128 right = ir.VectorRoundingShiftLeftSigned(esize, operand, shift);
+
+    V(datasize, Vd, ir.VectorOr(ir.VectorAnd(right, is_right), ir.VectorAndNot(left, is_right)));
+    return true;
+}
+
 bool TranslatorVisitor::SRSHL_2(bool Q, Imm<2> size, Vec Vm, Vec Vn, Vec Vd) {
     return RoundingShiftLeft(*this, Q, size, Vm, Vn, Vd, Signedness::Signed);
 }

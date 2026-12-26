@@ -163,7 +163,7 @@ bool ShiftAndInsert(TranslatorVisitor& v, Imm<4> immh, Imm<3> immb, Vec Vn, Vec 
     return true;
 }
 
-bool ShiftRightNarrowing(TranslatorVisitor& v, Imm<4> immh, Imm<3> immb, Vec Vn, Vec Vd, Narrowing narrowing, Signedness signedness) {
+bool ShiftRightNarrowing(TranslatorVisitor& v, Imm<4> immh, Imm<3> immb, Vec Vn, Vec Vd, Narrowing narrowing, Signedness signedness, bool rounding = false) {
     if (immh == 0b0000) {
         return v.ReservedValue();
     }
@@ -184,6 +184,10 @@ bool ShiftRightNarrowing(TranslatorVisitor& v, Imm<4> immh, Imm<3> immb, Vec Vn,
         }
         return v.ir.VectorLogicalShiftRight(source_esize, operand, shift_amount);
     }();
+    if (rounding) {
+        const IR::U128 last_out = v.ir.VectorLogicalShiftRight(source_esize, operand, shift_amount - 1);
+        wide_result = v.ir.VectorAdd(source_esize, wide_result, v.ir.VectorAnd(last_out, v.ir.VectorBroadcast(source_esize, v.I(source_esize, 1))));
+    }
 
     const IR::U128 result = [&] {
         switch (narrowing) {
@@ -290,6 +294,10 @@ bool TranslatorVisitor::SQSHLU_1(Imm<4> immh, Imm<3> immb, Vec Vn, Vec Vd) {
 
 bool TranslatorVisitor::SQSHRN_1(Imm<4> immh, Imm<3> immb, Vec Vn, Vec Vd) {
     return ShiftRightNarrowing(*this, immh, immb, Vn, Vd, Narrowing::SaturateToSigned, Signedness::Signed);
+}
+
+bool TranslatorVisitor::SQRSHRN_1(Imm<4> immh, Imm<3> immb, Vec Vn, Vec Vd) {
+    return ShiftRightNarrowing(*this, immh, immb, Vn, Vd, Narrowing::SaturateToSigned, Signedness::Signed, true);
 }
 
 bool TranslatorVisitor::SQSHRUN_1(Imm<4> immh, Imm<3> immb, Vec Vn, Vec Vd) {
