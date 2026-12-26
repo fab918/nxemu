@@ -1,7 +1,8 @@
 #include "common/div_ceil.h"
 #include "common/scope_exit.h"
-#include "yuzu_common/common_types.h"
 #include "video_settings.h"
+#include "yuzu_video_core/address_types.h"
+#include <cstdint>
 #include "yuzu_video_core/buffer_cache/uniform_stream_reuse.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/dma_pusher.h"
@@ -31,7 +32,7 @@
 VideoSettings videoSettings{};
 using Maxwell3D = Tegra::Engines::Maxwell3D;
 namespace Engines = Tegra::Engines;
-constexpr u32 MacroRegistersStart = 0xe00, non_puller_methods = 0x40;
+constexpr uint32_t MacroRegistersStart = 0xe00, non_puller_methods = 0x40;
 void Check(bool v, const char *s) {
   if (!v)
     throw std::runtime_error(s);
@@ -49,10 +50,10 @@ struct Memory {
 };
 struct IrFrontend {
   std::vector<VideoCommon::IR::DrawArgs> draws;
-  std::vector<u8> indices;
-  void Apply(const u32 *, size_t) {}
+  std::vector<uint8_t> indices;
+  void Apply(const uint32_t *, size_t) {}
   void Update() {}
-  void OnDraw(const VideoCommon::IR::DrawArgs &args, std::span<const u8> inline_indices) {
+  void OnDraw(const VideoCommon::IR::DrawArgs &args, std::span<const uint8_t> inline_indices) {
     draws.push_back(args);
     indices.assign(inline_indices.begin(), inline_indices.end());
   }
@@ -61,8 +62,8 @@ struct IrFrontend {
 struct Draw {
   std::function<void()> on_flush = [] {};
   void DrawDeferred() { on_flush(); }
-  std::function<void(u32, u32)> on_method = [](u32, u32) {};
-  void ProcessMethodCall(u32 m, u32 a) { on_method(m, a); }
+  std::function<void(uint32_t, uint32_t)> on_method = [](uint32_t, uint32_t) {};
+  void ProcessMethodCall(uint32_t m, uint32_t a) { on_method(m, a); }
 };
 struct Raster {
   std::vector<VideoCommon::IR::SyncCommand> syncs;
@@ -70,33 +71,33 @@ struct Raster {
   std::vector<VideoCommon::QueryType> resets;
   unsigned texture_draws{}, lock_releases{};
   void Synchronize(VideoCommon::IR::SyncCommand command) { syncs.push_back(command); }
-  void Draw(bool, u32) {}
+  void Draw(bool, uint32_t) {}
   void Clear(const VideoCommon::IR::ClearCommand &command) { clears.push_back(command); }
   void DrawTexture(const VideoCommon::IR::DrawTextureCommand &) { ++texture_draws; }
   void ResetCounter(VideoCommon::QueryType type) { resets.push_back(type); }
-  void ApplyUniformPrefetch(size_t, u32, const VideoCommon::UniformPrefetch &) {}
-  void ResetUniformPrefetch(u64) {}
+  void ApplyUniformPrefetch(size_t, uint32_t, const VideoCommon::UniformPrefetch &) {}
+  void ResetUniformPrefetch(uint64_t) {}
   void ReleaseDrawLocks() { ++lock_releases; }
 };
 struct Macro {
-  void ClearCode(u32) {}
-  void AddCode(u32, u32) {}
+  void ClearCode(uint32_t) {}
+  void AddCode(uint32_t, uint32_t) {}
 };
 struct UploadState {
   unsigned execs{};
-  std::vector<u32> words;
+  std::vector<uint32_t> words;
   void ProcessExec(bool) { ++execs; }
-  void ProcessData(const u32 *data, size_t count) { words.insert(words.end(), data, data + count); }
+  void ProcessData(const uint32_t *data, size_t count) { words.insert(words.end(), data, data + count); }
 };
 namespace Upload = Engines::Upload;
 using Engines::ReadCommand;
-constexpr u32 InstanceMaskRegister = 0xD1B;
+constexpr uint32_t InstanceMaskRegister = 0xD1B;
 #include "stream.inc"
 struct Fixture : Engines::EngineInterface {
   VideoCommon::Bindings::Signal undeclared_effects;
   VideoCommon::Bindings::UniformSignals uniform_signals;
-  std::vector<std::array<u32, 4>> effects;
-  std::vector<std::array<u32, Regs::NUM_REGS>> observed;
+  std::vector<std::array<uint32_t, 4>> effects;
+  std::vector<std::array<uint32_t, Regs::NUM_REGS>> observed;
   using Regs = Maxwell3D::Regs;
   Regs regs{}, shadow_state{};
   Memory memory_manager;
@@ -105,8 +106,8 @@ struct Fixture : Engines::EngineInterface {
   Raster raster;
   Raster *rasterizer = &raster;
   struct DecodeSyncpoints {
-    std::vector<u32> increments;
-    void IncrementHostAtDecode(u32 id) { increments.push_back(id); }
+    std::vector<uint32_t> increments;
+    void IncrementHostAtDecode(uint32_t id) { increments.push_back(id); }
   } *decode_syncpoints{};
   IrFrontend ir;
   IrFrontend *ir_frontend = &ir;
@@ -114,9 +115,9 @@ struct Fixture : Engines::EngineInterface {
   Macro *macro_engine = &macro;
   Upload::Registers upload_regs{};
   UploadState upload_state;
-  std::array<u32, 0x80> macro_positions{};
+  std::array<uint32_t, 0x80> macro_positions{};
   bool execute_on = true;
-  u32 executing_macro{};
+  uint32_t executing_macro{};
   // Decode side state; without a decode thread the stream runs on DrainStream
   using HLECall = Maxwell3D::HLECall;
   static constexpr size_t PublishWords = 4096;
@@ -132,9 +133,9 @@ struct Fixture : Engines::EngineInterface {
   std::vector<std::pair<GPUVAddr, GPUVAddr>> stream_write_ranges;
   bool stream_writes_anywhere{};
   struct LongQueryReport {
-    u64 value, timestamp;
+    uint64_t value, timestamp;
   };
-  void FrontMemoryWrite(GPUVAddr address, u64 size) {
+  void FrontMemoryWrite(GPUVAddr address, uint64_t size) {
     stream_write_ranges.emplace_back(address, address + size);
   }
   std::vector<HLECall> hle_calls;
@@ -148,12 +149,12 @@ struct Fixture : Engines::EngineInterface {
     template <typename F> void RunExclusive(F&& f) { f(); }
   } back;
   Back* back_queue = &back;
-  void FrontHLEMacro(CachedMacro*, const std::vector<u32>&, u32);
-  void FrontConstBufferData(std::span<const u32>);
-  void FrontInlineUpload(GPUVAddr, u32, const u32*);
-  std::vector<u32> zero_words;
+  void FrontHLEMacro(CachedMacro*, const std::vector<uint32_t>&, uint32_t);
+  void FrontConstBufferData(std::span<const uint32_t>);
+  void FrontInlineUpload(GPUVAddr, uint32_t, const uint32_t*);
+  std::vector<uint32_t> zero_words;
   // The parameters as the GPU left them
-  std::vector<u32> macro_params, gpu_params;
+  std::vector<uint32_t> macro_params, gpu_params;
   void FrontRefreshParameters() {
     if (current_macro_payload) {
       ++refreshes;
@@ -161,7 +162,7 @@ struct Fixture : Engines::EngineInterface {
     }
   }
   // Which registers the IR blocks use. None unless a test sets them.
-  std::array<u8, Regs::NUM_REGS> ir_use_indices{};
+  std::array<uint8_t, Regs::NUM_REGS> ir_use_indices{};
   std::array<VideoCommon::IR::RegisterUse, 4> ir_use_values{};
   VideoCommon::IR::RegisterUseTable ir_uses{ir_use_indices.data(), ir_use_values.data()};
   VideoCommon::IR::RegisterUse ir_dirty{};
@@ -170,16 +171,16 @@ struct Fixture : Engines::EngineInterface {
   std::vector<VideoCommon::IR::Predicate> conditions;
   struct Bind {
     size_t stage;
-    u32 slot;
+    uint32_t slot;
     bool enabled;
     GPUVAddr address;
-    u32 size;
+    uint32_t size;
     bool operator==(const Bind &) const = default;
   };
   std::vector<Bind> binds;
   struct ConstWrite {
     GPUVAddr address;
-    std::vector<u32> words;
+    std::vector<uint32_t> words;
     bool operator==(const ConstWrite &) const = default;
   };
   std::vector<ConstWrite> const_writes;
@@ -191,70 +192,70 @@ struct Fixture : Engines::EngineInterface {
   }
 
   Fixture() {
-    draw.on_method = [this](u32 m, u32 a) {
+    draw.on_method = [this](uint32_t m, uint32_t a) {
       effects.push_back(
-          {m, a, front_regs.reg_array[0x700], u32(current_dma_segment)});
+          {m, a, front_regs.reg_array[0x700], uint32_t(current_dma_segment)});
       observed.push_back(front_regs.reg_array);
     };
     method_sink.reserve(256);
-    for (u32 i = 0; i < execution_mask.size(); ++i)
+    for (uint32_t i = 0; i < execution_mask.size(); ++i)
       execution_mask[i] = IsMethodExecutable(i);
   }
-  bool IsMethodExecutable(u32);
-  u32 ProcessShadowRam(u32, u32);
+  bool IsMethodExecutable(uint32_t);
+  uint32_t ProcessShadowRam(uint32_t, uint32_t);
   void ProcessRenderCondition(const VideoCommon::IR::Predicate &next) {
     conditions.push_back(next);
   }
   void ProcessQuery(const VideoCommon::IR::QueryCommand &query) { queries.push_back(query); }
-  void ProcessCBBind(size_t stage, u32 slot, bool enabled, GPUVAddr address, u32 size) {
+  void ProcessCBBind(size_t stage, uint32_t slot, bool enabled, GPUVAddr address, uint32_t size) {
     binds.push_back({stage, slot, enabled, address, size});
   }
-  void BackConstBufferData(GPUVAddr address, std::span<const u32> words) {
+  void BackConstBufferData(GPUVAddr address, std::span<const uint32_t> words) {
     const_writes.push_back({address, {words.begin(), words.end()}});
   }
   bool ShouldExecuteClear() { return execute_on; }
-  void FrontDraw(const VideoCommon::IR::DrawArgs &, std::span<const u32> = {});
-  void FrontClear(u32);
+  void FrontDraw(const VideoCommon::IR::DrawArgs &, std::span<const uint32_t> = {});
+  void FrontClear(uint32_t);
   void FrontDrawTexture();
   void FrontFeedback();
   void FrontQuery();
   void FrontRenderCondition();
   void FrontUpload();
-  void FrontSync(VideoCommon::IR::SyncOperation, u32 = 0);
+  void FrontSync(VideoCommon::IR::SyncOperation, uint32_t = 0);
   void FrontState();
   void ClearStream();
-  void CallMethod(u32, u32, bool);
-  void PushMethod(u32, u32) override;
-  void PushMethodRun(u32, std::span<const Tegra::CommandHeader>) override;
+  void CallMethod(uint32_t, uint32_t, bool);
+  void PushMethod(uint32_t, uint32_t) override;
+  void PushMethodRun(uint32_t, std::span<const Tegra::CommandHeader>) override;
   void ConsumeSinkImpl() override;
-  void CallMultiMethod(u32 m, const u32 *a, u32 n, u32 pending) override {
-    for (u32 i = 0; i < n; ++i)
+  void CallMultiMethod(uint32_t m, const uint32_t *a, uint32_t n, uint32_t pending) override {
+    for (uint32_t i = 0; i < n; ++i)
       CallMethod(m, a[i], pending - i <= 1);
   }
-  void ProcessMacro(u32 m, const u32 *a, u32 n, bool last) {
-    effects.push_back({m, *a, n, u32(last)});
+  void ProcessMacro(uint32_t m, const uint32_t *a, uint32_t n, bool last) {
+    effects.push_back({m, *a, n, uint32_t(last)});
   }
   struct FrontUniform {
     GPUVAddr address;
-    u32 size;
+    uint32_t size;
   };
   std::array<std::array<FrontUniform, Regs::MaxConstBuffers>, Regs::MaxShaderStage>
       front_uniforms{};
-  void FrontPrefetchUniform(size_t, u32) {}
+  void FrontPrefetchUniform(size_t, uint32_t) {}
   void FrontBindUniform(size_t);
   bool AnySegmentDirty(const std::vector<std::pair<GPUVAddr, size_t>> &) const {
     return false;
   }
   void RefreshParametersImpl(const std::vector<std::pair<GPUVAddr, size_t>> &,
-                             std::vector<u32> &, bool flush = true) {
+                             std::vector<uint32_t> &, bool flush = true) {
     ++(flush ? refreshes : unflushed_refreshes);
   }
-  void FrontWrite(u32, u32);
+  void FrontWrite(uint32_t, uint32_t);
   template <typename Values>
-  void FrontWriteRun(u32, size_t, Values &&);
-  void StreamHeader(StreamKind, u32);
-  void FrontCallMethod(u32, u32, u32);
-  void RunWords(const u32 *, size_t, std::vector<HLECall> &);
+  void FrontWriteRun(uint32_t, size_t, Values &&);
+  void StreamHeader(StreamKind, uint32_t);
+  void FrontCallMethod(uint32_t, uint32_t, uint32_t);
+  void RunWords(const uint32_t *, size_t, std::vector<HLECall> &);
   // Threaded: the stream runs at Publish, RunExclusive runs at once
   bool threaded{};
   bool IsThreaded() const { return threaded; }
@@ -278,9 +279,9 @@ bool IsStrictComputeOrderingEnabled() { return strict_compute_ordering; }
 
 struct Dma {
   struct State {
-    u32 method{}, subchannel{}, method_count{};
+    uint32_t method{}, subchannel{}, method_count{};
     GPUVAddr dma_get = 0x1000;
-    u64 dma_word_offset{};
+    uint64_t dma_word_offset{};
     bool non_incrementing{}, is_last_call = true;
   } dma_state;
   bool dma_increment_once{};
@@ -289,15 +290,15 @@ struct Dma {
   Dma() { subchannel_type.fill(Engines::EngineTypes::Maxwell3D); }
   struct Puller {
     void CallPullerMethod(Engines::Puller::MethodCall) const {}
-    void CallMultiMethod(u32, u32, const u32 *, u32, u32) const {}
+    void CallMultiMethod(uint32_t, uint32_t, const uint32_t *, uint32_t, uint32_t) const {}
   } puller;
-  mutable std::array<std::vector<std::pair<u32, u32>>, 8> front_sinks;
+  mutable std::array<std::vector<std::pair<uint32_t, uint32_t>>, 8> front_sinks;
   mutable std::vector<Engines::Puller::MethodCall> pending_puller;
-  static constexpr u32 ComputeInline = 0x6D;
+  static constexpr uint32_t ComputeInline = 0x6D;
   bool compute_payload_entry{};
-  mutable Common::ScratchBuffer<u32> reread_payload;
+  mutable Common::ScratchBuffer<uint32_t> reread_payload;
   struct MemoryManager {
-    std::map<GPUVAddr, std::vector<u32>> words;
+    std::map<GPUVAddr, std::vector<uint32_t>> words;
     bool dirty{};
     mutable unsigned rereads{};
     bool IsMemoryDirty(GPUVAddr, std::size_t) const { return dirty; }
@@ -305,26 +306,26 @@ struct Dma {
       ++rereads;
       const auto it = words.find(address);
       if (it != words.end()) {
-        Check(size == it->second.size() * sizeof(u32), "reread size");
+        Check(size == it->second.size() * sizeof(uint32_t), "reread size");
         std::memcpy(dst, it->second.data(), size);
       }
     }
   } memory_manager;
-  mutable std::array<u32, non_puller_methods> front_puller_regs{};
+  mutable std::array<uint32_t, non_puller_methods> front_puller_regs{};
   mutable std::vector<std::string> *events{};
-  mutable std::vector<std::pair<u32, u32>> acquire_checks;
+  mutable std::vector<std::pair<uint32_t, uint32_t>> acquire_checks;
   bool acquires_met{};
-  bool IsAcquireMet(u32 m, u32 a) const {
+  bool IsAcquireMet(uint32_t m, uint32_t a) const {
     acquire_checks.push_back({m, a});
     return acquires_met;
   }
   mutable bool unmet_acquire_seen{};
   mutable bool queued_dispatch{};
   mutable std::atomic<bool> strict_dispatch_wait{};
-  mutable u64 launched_dispatches{};
-  mutable u64 posted_dispatch{};
-  mutable std::vector<u64> ran_dispatches;
-  void DispatchRan(u64 id) const { ran_dispatches.push_back(id); }
+  mutable uint64_t launched_dispatches{};
+  mutable uint64_t posted_dispatch{};
+  mutable std::vector<uint64_t> ran_dispatches;
+  void DispatchRan(uint64_t id) const { ran_dispatches.push_back(id); }
   Engines::EngineInterface *maxwell3d_engine{};
   struct Gpu {
     struct Queue {
@@ -336,8 +337,8 @@ struct Dma {
     Queue &BackQueue() { return queue; }
   };
   mutable Gpu gpu{{&events}};
-  void UpdateUniformPrefetchAtAcquire(u32, u32) const;
-  void FrontSyncpointIncrement(u32, u32) const {}
+  void UpdateUniformPrefetchAtAcquire(uint32_t, uint32_t) const;
+  void FrontSyncpointIncrement(uint32_t, uint32_t) const {}
   void ResumeUniformPrefetch() const;
   bool threaded{};
   bool IsThreaded() const { return threaded; }
@@ -346,9 +347,9 @@ struct Dma {
     enum class Kind { Anywhere, Range, Nothing };
     Kind kind{Kind::Anywhere};
     GPUVAddr address{};
-    u64 size{};
+    uint64_t size{};
     GPUVAddr extra_address{};
-    u64 extra_size{};
+    uint64_t extra_size{};
   };
   mutable std::vector<BackWrites> posted;
   /// Keeps the work queued, as the GPU thread would, until the test runs it
@@ -368,40 +369,40 @@ struct Dma {
       work();
     queued.clear();
   }
-  BackWrites PullerWrites(u32, std::span<const u32>) const;
-  BackWrites EngineWrites(u32, u32) const;
-  BackWrites UploadWrites(u32) const;
+  BackWrites PullerWrites(uint32_t, std::span<const uint32_t>) const;
+  BackWrites EngineWrites(uint32_t, uint32_t) const;
+  BackWrites UploadWrites(uint32_t) const;
   BackWrites CopyWrites() const;
   BackWrites BlitWrites() const;
-  static u64 BlockLinearSize(u64, u32, u32, u32, u32);
-  void TrackFrontRegister(u32, u32, u32) const;
-  void ApplyFrontSink(u32) const;
-  mutable std::array<std::array<u32, 13>, 2> front_upload{};
-  mutable std::array<u32, 0x800> front_copy{};
-  mutable std::array<u32, 0x258> front_blit{};
-  std::vector<std::pair<u32, u32>> &SinkFor(u32) const;
+  static uint64_t BlockLinearSize(uint64_t, uint32_t, uint32_t, uint32_t, uint32_t);
+  void TrackFrontRegister(uint32_t, uint32_t, uint32_t) const;
+  void ApplyFrontSink(uint32_t) const;
+  mutable std::array<std::array<uint32_t, 13>, 2> front_upload{};
+  mutable std::array<uint32_t, 0x800> front_copy{};
+  mutable std::array<uint32_t, 0x258> front_blit{};
+  std::vector<std::pair<uint32_t, uint32_t>> &SinkFor(uint32_t) const;
   void ProcessCommands(std::span<const CommandHeader>);
   void SetState(const CommandHeader &);
-  void CallMethod(u32) const;
-  void CallMultiMethod(const u32 *, u32) const;
+  void CallMethod(uint32_t) const;
+  void CallMultiMethod(const uint32_t *, uint32_t) const;
 };
 struct QueuedFixture : Fixture {
-  void PushMethod(u32 m, u32 a) override { EngineInterface::PushMethod(m, a); }
-  void PushMethodRun(u32 m, std::span<const CommandHeader> a) override {
+  void PushMethod(uint32_t m, uint32_t a) override { EngineInterface::PushMethod(m, a); }
+  void PushMethodRun(uint32_t m, std::span<const CommandHeader> a) override {
     EngineInterface::PushMethodRun(m, a);
   }
 };
 struct BaselineDma : Dma {
   void ProcessCommands(std::span<const CommandHeader>);
   void SetState(const CommandHeader &);
-  void CallMethod(u32) const;
-  void CallMultiMethod(const u32 *, u32) const;
+  void CallMethod(uint32_t) const;
+  void CallMultiMethod(const uint32_t *, uint32_t) const;
 };
 #include "baseline.inc"
 #include "dma.inc"
 #include "engine.inc"
 
-CommandHeader Header(u32 m, u32 n, SubmissionMode mode, u32 channel = 0) {
+CommandHeader Header(uint32_t m, uint32_t n, SubmissionMode mode, uint32_t channel = 0) {
   CommandHeader h{};
   h.method.Assign(m);
   h.arg_count.Assign(n);
@@ -409,10 +410,10 @@ CommandHeader Header(u32 m, u32 n, SubmissionMode mode, u32 channel = 0) {
   h.subchannel.Assign(channel);
   return h;
 }
-void Append(std::vector<CommandHeader> &c, u32 m, std::initializer_list<u32> a,
+void Append(std::vector<CommandHeader> &c, uint32_t m, std::initializer_list<uint32_t> a,
             SubmissionMode mode = SubmissionMode::Increasing) {
-  c.push_back(Header(m, u32(a.size()), mode));
-  for (u32 v : a)
+  c.push_back(Header(m, uint32_t(a.size()), mode));
+  for (uint32_t v : a)
     c.push_back(CommandHeader{v});
 }
 void Compare(Fixture &a, Fixture &b) {
@@ -431,12 +432,12 @@ void MacroStreamTests() {
   // A macro that draws, and what it leaves in the registers
   struct Effects : CachedMacro {
     Fixture& f;
-    std::vector<u32> executed;
+    std::vector<uint32_t> executed;
     explicit Effects(Fixture& f_) : f(f_) {}
-    void Execute(const std::vector<u32>& parameters, u32) override {
+    void Execute(const std::vector<uint32_t>& parameters, uint32_t) override {
       executed.push_back(parameters[0]);
     }
-    void FrontEffects(const std::vector<u32>& parameters) override {
+    void FrontEffects(const std::vector<uint32_t>& parameters) override {
       f.front_regs.reg_array[0x700] = parameters[0];
     }
   };
@@ -448,7 +449,7 @@ void MacroStreamTests() {
     run.ir_use_indices[0x701] = 1;
     run.FrontWrite(0x700, 1);
     Check(run.ir_dirty == 0, "a register no block reads marked one");
-    run.FrontWriteRun(0x700, 3, [](size_t i) { return static_cast<u32>(4 + i); });
+    run.FrontWriteRun(0x700, 3, [](size_t i) { return static_cast<uint32_t>(4 + i); });
     Check(run.front_regs.reg_array[0x702] == 6 && run.ir_dirty == 1 && run.stream.Empty(),
           "registers went to the GPU thread");
   }
@@ -463,10 +464,10 @@ void MacroStreamTests() {
             snapshot.const_buffer == 0x4000 && !snapshot.topology,
         "the macro lost the registers of its call");
   f.DrainStream();
-  Check(effects.executed == std::vector<u32>{42} && f.front_regs.reg_array[0x700] == 42,
+  Check(effects.executed == std::vector<uint32_t>{42} && f.front_regs.reg_array[0x700] == 42,
         "the macro did not run, or left other registers");
   f.FrontWrite(MAXWELL3D_REG_INDEX(topology_override),
-               static_cast<u32>(Regs::PrimitiveTopologyOverride::Lines));
+               static_cast<uint32_t>(Regs::PrimitiveTopologyOverride::Lines));
   f.FrontHLEMacro(&effects, {42}, 0);
   Check(f.hle_calls[0].registers.topology == Regs::PrimitiveTopology::Lines ||
             f.front_regs.primitive_topology_control !=
@@ -481,7 +482,7 @@ void MacroStreamTests() {
   call.program = &effects;
   call.recheck = true;
   call.dirty = true;
-  const std::array<u32, 1> words{StreamHLE};
+  const std::array<uint32_t, 1> words{StreamHLE};
   f.RunWords(words.data(), words.size(), f.hle_calls);
   Check(f.refreshes == 0, "indirect execution forced a GPU argument readback");
   Check(f.unflushed_refreshes == 1, "GPU-written parameters kept the decode thread copy");
@@ -491,8 +492,8 @@ void MacroStreamTests() {
 
   // A uniform prefetch rebinds its slot, a prefetch reset rebinds everything
   {
-    const u32 stage = 2, index = 5;
-    const std::array<u32, 8> prefetch{StreamPrefetch | ((stage | (index << 3)) << 8), 0x1000, 0, 0x100,
+    const uint32_t stage = 2, index = 5;
+    const std::array<uint32_t, 8> prefetch{StreamPrefetch | ((stage | (index << 3)) << 8), 0x1000, 0, 0x100,
                                       0, StreamPrefetchReset, 0, 0};
     const VideoCommon::Bindings::UniformSignals::Versions before = f.uniform_signals.Binding();
     f.RunWords(prefetch.data(), 5, f.hle_calls);
@@ -509,7 +510,7 @@ void MacroStreamTests() {
     Fixture& f;
     explicit Lowered(Fixture& f_) : f(f_) {}
     bool OnlyWrites() const override { return true; }
-    void Execute(const std::vector<u32>& p, u32) override { f.FrontWrite(0x701, p[0]); }
+    void Execute(const std::vector<uint32_t>& p, uint32_t) override { f.FrontWrite(0x701, p[0]); }
   };
   Fixture g;
   Lowered lowered(g);
@@ -538,13 +539,13 @@ void MacroStreamTests() {
     z.DrainStream();
     Check(z.upload_regs.line_length_in == 0x1002 && z.upload_regs.line_count == 1 &&
               z.upload_regs.dest.Address() == 0x100001000 && z.upload_state.execs == 1 &&
-              z.upload_state.words == std::vector<u32>(0x401),
+              z.upload_state.words == std::vector<uint32_t>(0x401),
           "an upload of zeros did not run");
-    const u32 value = 7;
+    const uint32_t value = 7;
     z.upload_state.words.clear();
     z.FrontInlineUpload(0x2000, sizeof(value), &value);
     z.DrainStream();
-    Check(z.upload_state.words == std::vector<u32>{7}, "an upload of a macro lost its data");
+    Check(z.upload_state.words == std::vector<uint32_t>{7}, "an upload of a macro lost its data");
   }
 
   {
@@ -565,7 +566,7 @@ void MacroStreamTests() {
 
 // The IR blocks go in the stream before the draw that uses them, and only after a change
 void IrBlockTests() {
-  constexpr u32 state = 0x700;
+  constexpr uint32_t state = 0x700;
   Fixture f;
   f.threaded = true;
   f.verify_registers = false;
@@ -583,7 +584,7 @@ void IrBlockTests() {
   f.FrontDraw(args);
   Check(f.ir_emits.size() == 1, "unchanged registers queued the IR blocks again");
   f.PushMethod(state, 9);
-  const std::array<u32, 3> indices{7, 8, 9};
+  const std::array<uint32_t, 3> indices{7, 8, 9};
   args.indexed = 1;
   f.FrontDraw(args, indices);
   Check(f.ir_emits.size() == 2, "a changed register kept the old IR block");
@@ -606,7 +607,7 @@ void CommandTests() {
   using Report = Regs::ReportSemaphore;
   Fixture f;
   f.verify_registers = false;
-  const auto write = [&f](u32 method, u32 value) { f.CallMethod(method, value, true); };
+  const auto write = [&f](uint32_t method, uint32_t value) { f.CallMethod(method, value, true); };
 
   // Data that follows the last one goes in the same entry, and only then
   write(MAXWELL3D_REG_INDEX(const_buffer.size), 0x1000);
@@ -629,7 +630,7 @@ void CommandTests() {
         "a barrier was lost");
 
   // A bind keeps the buffer the registers selected then
-  const auto bind = [&](u32 slot, bool valid) {
+  const auto bind = [&](uint32_t slot, bool valid) {
     Regs::BindGroup group{};
     group.shader_slot.Assign(slot);
     group.valid.Assign(valid ? 1 : 0);
@@ -661,14 +662,14 @@ void CommandTests() {
             f.queries[0].flags == Flags::IsAFence && f.queries[1].flags == Flags::HasTimeout,
         "queries");
   write(MAXWELL3D_REG_INDEX(clear_report_value),
-        static_cast<u32>(Regs::ClearReport::ZPassPixelCount));
+        static_cast<uint32_t>(Regs::ClearReport::ZPassPixelCount));
   f.DrainStream();
   Check(f.raster.resets ==
             std::vector<VideoCommon::QueryType>{VideoCommon::QueryType::ZPassPixelCount64},
         "counter reset");
 
   // Transform feedback reaches queries without a draw, and each start is a session
-  constexpr u32 enable = MAXWELL3D_REG_INDEX(transform_feedback_enabled);
+  constexpr uint32_t enable = MAXWELL3D_REG_INDEX(transform_feedback_enabled);
   f.ir_use_values = {0, VideoCommon::IR::FeedbackBit,
                      VideoCommon::IR::FeedbackBit | VideoCommon::IR::FeedbackSessionBit};
   f.ir_use_indices[MAXWELL3D_REG_INDEX(transform_feedback.controls)] = 1;
@@ -678,7 +679,7 @@ void CommandTests() {
   write(MAXWELL3D_REG_INDEX(transform_feedback.controls) + 2, 16);
   query(Report::Operation::Release, true);
   f.DrainStream();
-  const u32 session = f.feedback.session;
+  const uint32_t session = f.feedback.session;
   Check(f.feedback.enabled == 1 && f.feedback.buffers[0].stride == 16, "transform feedback state");
   query(Report::Operation::Release, true);
   const size_t only_query = f.stream.Size();
@@ -699,19 +700,19 @@ void CommandTests() {
   f.DrainStream();
   Check(f.raster.syncs.size() == 2 && f.raster.syncs[0].operation == SyncOperation::Signal &&
             f.raster.syncs[1].operation == SyncOperation::SignalAtDecode &&
-            f.raster.syncs[1].value == 9 && syncpoints.increments == std::vector<u32>{9},
+            f.raster.syncs[1].value == 9 && syncpoints.increments == std::vector<uint32_t>{9},
         "syncpoint");
 
   // Render condition: its address alone matters only when it is read
-  constexpr u32 mode = MAXWELL3D_REG_INDEX(render_enable.mode);
-  constexpr u32 address = MAXWELL3D_REG_INDEX(render_enable.address_low);
+  constexpr uint32_t mode = MAXWELL3D_REG_INDEX(render_enable.mode);
+  constexpr uint32_t address = MAXWELL3D_REG_INDEX(render_enable.address_low);
   using Mode = VideoCommon::IR::Predicate::Mode;
-  write(mode, static_cast<u32>(Regs::RenderEnable::Mode::True));
+  write(mode, static_cast<uint32_t>(Regs::RenderEnable::Mode::True));
   write(address, 0x700);
-  write(mode, static_cast<u32>(Regs::RenderEnable::Mode::IfEqual));
+  write(mode, static_cast<uint32_t>(Regs::RenderEnable::Mode::IfEqual));
   write(address, 0x800);
   write(MAXWELL3D_REG_INDEX(render_enable_override),
-        static_cast<u32>(Regs::RenderEnable::Override::NeverRender));
+        static_cast<uint32_t>(Regs::RenderEnable::Override::NeverRender));
   f.DrainStream();
   Check(f.conditions.size() == 4 && f.conditions[0].mode == Mode::Disabled &&
             f.conditions[1].mode == Mode::IfEqual && f.conditions[1].address == 0x700 &&
@@ -729,8 +730,8 @@ void CommandTests() {
 struct PrefetchEngine : Engines::EngineInterface {
   std::vector<std::string> &events;
   explicit PrefetchEngine(std::vector<std::string> &events_) : events(events_) {}
-  void CallMethod(u32, u32, bool) override {}
-  void CallMultiMethod(u32, const u32 *, u32, u32) override {}
+  void CallMethod(uint32_t, uint32_t, bool) override {}
+  void CallMultiMethod(uint32_t, const uint32_t *, uint32_t, uint32_t) override {}
   bool prefetching = true;
   void StartUniformPrefetch() override {
     events.push_back("start");
@@ -754,13 +755,13 @@ void UniformPrefetchStopTests() {
   d.threaded = true;
   d.events = &events;
   d.maxwell3d_engine = &engine;
-  const u32 high = u32(BufferMethods::SemaphoreAddressHigh);
-  const u32 operation = u32(BufferMethods::SemaphoreOperation);
+  const uint32_t high = uint32_t(BufferMethods::SemaphoreAddressHigh);
+  const uint32_t operation = uint32_t(BufferMethods::SemaphoreOperation);
   std::vector<CommandHeader> c;
   Append(c, high, {0x1, 0x2000, 7, 0x2});
   Append(c, operation, {0x1, 0x8}, SubmissionMode::NonIncreasing);
   d.ProcessCommands(c);
-  const std::vector<std::pair<u32, u32>> acquires{{operation, 0x1}, {operation, 0x8}};
+  const std::vector<std::pair<uint32_t, uint32_t>> acquires{{operation, 0x1}, {operation, 0x8}};
   Check(d.acquire_checks == acquires, "an acquire skipped the check, or a release was checked");
   Check(d.front_puller_regs[high + 2] == 7 && d.front_puller_regs[operation] == 0x8,
         "the decode side lost a puller register");
@@ -788,7 +789,7 @@ void UniformPrefetchStopTests() {
   d.ResumeUniformPrefetch();
   Check(events == std::vector<std::string>{"stop", "wait", "start"},
         "a semaphore met ahead of queued work kept prefetching");
-  const u32 syncpoint = u32(BufferMethods::SyncpointOperation);
+  const uint32_t syncpoint = uint32_t(BufferMethods::SyncpointOperation);
   Append(c, syncpoint, {0x0});
   events.clear();
   d.ProcessCommands(std::span(c).last(2));
@@ -806,37 +807,37 @@ void UniformPrefetchStopTests() {
 }
 
 struct UploadEngine : Engines::EngineInterface {
-  std::vector<u32> calls;
-  void CallMethod(u32 method, u32, bool) override { calls.push_back(method); }
-  void CallMultiMethod(u32 method, const u32 *, u32, u32) override { calls.push_back(method); }
+  std::vector<uint32_t> calls;
+  void CallMethod(uint32_t method, uint32_t, bool) override { calls.push_back(method); }
+  void CallMultiMethod(uint32_t method, const uint32_t *, uint32_t, uint32_t) override { calls.push_back(method); }
 };
 
 void QueuedWritesTests() {
   using Kind = Dma::BackWrites::Kind;
-  const auto is = [](const Dma::BackWrites &w, Kind kind, GPUVAddr address = 0, u64 size = 0) {
+  const auto is = [](const Dma::BackWrites &w, Kind kind, GPUVAddr address = 0, uint64_t size = 0) {
     return w.kind == kind && (kind != Kind::Range || (w.address == address && w.size == size));
   };
   Dma d;
   d.threaded = true;
   std::vector<CommandHeader> c;
-  Append(c, u32(BufferMethods::SemaphoreAddressHigh), {0x1, 0x2000});
-  Append(c, u32(BufferMethods::SemaphoreRelease), {5});
+  Append(c, uint32_t(BufferMethods::SemaphoreAddressHigh), {0x1, 0x2000});
+  Append(c, uint32_t(BufferMethods::SemaphoreRelease), {5});
   d.ProcessCommands(c);
   Check(d.posted.size() == 1 && is(d.posted[0], Kind::Range, 0x100002000, 4),
         "a semaphore release did not declare its payload");
   struct Operation {
-    std::vector<u32> arguments;
+    std::vector<uint32_t> arguments;
     Kind kind;
-    u64 size;
+    uint64_t size;
   };
   const std::array<Operation, 3> operations{{
       {{0x2}, Kind::Range, 16}, {{0x1}, Kind::Anywhere, 0}, {{0x2, 0x1}, Kind::Anywhere, 0}}};
   for (const Operation &operation : operations) {
     c.clear();
     d.posted.clear();
-    c.push_back(Header(u32(BufferMethods::SemaphoreOperation), u32(operation.arguments.size()),
+    c.push_back(Header(uint32_t(BufferMethods::SemaphoreOperation), uint32_t(operation.arguments.size()),
                        SubmissionMode::NonIncreasing));
-    for (u32 v : operation.arguments)
+    for (uint32_t v : operation.arguments)
       c.push_back(CommandHeader{v});
     d.ProcessCommands(c);
     Check(d.posted.size() == 1 && is(d.posted[0], operation.kind, 0x100002000, operation.size),
@@ -847,7 +848,7 @@ void QueuedWritesTests() {
         std::pair{BufferMethods::MemOpB, 0U}, std::pair{BufferMethods::SyncpointOperation, 1U}}) {
     c.clear();
     d.posted.clear();
-    Append(c, u32(method), {argument});
+    Append(c, uint32_t(method), {argument});
     d.ProcessCommands(c);
     Check(d.posted.size() == 1 && is(d.posted[0], Kind::Nothing),
           "a puller method that writes no memory made decode wait");
@@ -857,14 +858,14 @@ void QueuedWritesTests() {
                                          std::pair{BufferMethods::SyncpointOperation, 0U}}) {
     c.clear();
     d.posted.clear();
-    Append(c, u32(method), {argument});
+    Append(c, uint32_t(method), {argument});
     d.ProcessCommands(c);
     Check(d.posted.size() == 1 && is(d.posted[0], Kind::Anywhere),
           "decode fetched past an acquire the GPU thread had not run");
   }
   c.clear();
   d.posted.clear();
-  Append(c, u32(BufferMethods::CRCCheck), {0});
+  Append(c, uint32_t(BufferMethods::CRCCheck), {0});
   d.ProcessCommands(c);
   Check(d.posted.size() == 1 && is(d.posted[0], Kind::Anywhere),
         "an unknown puller method stopped waiting");
@@ -879,10 +880,10 @@ void QueuedWritesTests() {
     e.threaded = true;
     e.subchannels[1] = &engine;
     e.subchannel_type[1] = type;
-    const auto on_engine = [&c](u32 m, std::initializer_list<u32> a,
+    const auto on_engine = [&c](uint32_t m, std::initializer_list<uint32_t> a,
                                 SubmissionMode mode = SubmissionMode::Increasing) {
-      c.push_back(Header(m, u32(a.size()), mode, 1));
-      for (u32 v : a)
+      c.push_back(Header(m, uint32_t(a.size()), mode, 1));
+      for (uint32_t v : a)
         c.push_back(CommandHeader{v});
     };
     // Two lines of 0x30 bytes, 0x100 apart
@@ -933,23 +934,23 @@ void QueuedWritesTests() {
   // MaxwellDMA declares its destination and its semaphore
   {
     using DmaRegs = Engines::MaxwellDMA::Regs;
-    constexpr u32 launch = offsetof(DmaRegs, launch_dma) / 4;
-    constexpr u32 offset_out = offsetof(DmaRegs, offset_out) / 4;
-    constexpr u32 semaphore = offsetof(DmaRegs, semaphore) / 4;
-    constexpr u32 dst_params = offsetof(DmaRegs, dst_params) / 4;
-    constexpr u32 PitchDst = 1U << 8, MultiLine = 1U << 9, OneWordSemaphore = 1U << 3;
+    constexpr uint32_t launch = offsetof(DmaRegs, launch_dma) / 4;
+    constexpr uint32_t offset_out = offsetof(DmaRegs, offset_out) / 4;
+    constexpr uint32_t semaphore = offsetof(DmaRegs, semaphore) / 4;
+    constexpr uint32_t dst_params = offsetof(DmaRegs, dst_params) / 4;
+    constexpr uint32_t PitchDst = 1U << 8, MultiLine = 1U << 9, OneWordSemaphore = 1U << 3;
     UploadEngine engine;
     engine.execution_mask[launch] = true;
     Dma e;
     e.threaded = true;
     e.subchannels[2] = &engine;
     e.subchannel_type[2] = Engines::EngineTypes::MaxwellDMA;
-    const auto on_engine = [&c](u32 m, std::initializer_list<u32> a) {
-      c.push_back(Header(m, u32(a.size()), SubmissionMode::Increasing, 2));
-      for (u32 v : a)
+    const auto on_engine = [&c](uint32_t m, std::initializer_list<uint32_t> a) {
+      c.push_back(Header(m, uint32_t(a.size()), SubmissionMode::Increasing, 2));
+      for (uint32_t v : a)
         c.push_back(CommandHeader{v});
     };
-    const auto copy = [&](std::initializer_list<u32> registers, u32 flags) {
+    const auto copy = [&](std::initializer_list<uint32_t> registers, uint32_t flags) {
       c.clear();
       e.posted.clear();
       // offset_out, pitch_in, pitch_out, line_length_in, line_count
@@ -988,21 +989,21 @@ void QueuedWritesTests() {
   // Fermi2D declares its destination surface
   {
     using BlitRegs = Engines::Fermi2D::Regs;
-    constexpr u32 dst = offsetof(BlitRegs, dst) / 4;
-    constexpr u32 rectangle = offsetof(BlitRegs, pixels_from_memory.dst_x0) / 4;
-    constexpr u32 trigger = offsetof(BlitRegs, pixels_from_memory.src_y0) / 4 + 1;
+    constexpr uint32_t dst = offsetof(BlitRegs, dst) / 4;
+    constexpr uint32_t rectangle = offsetof(BlitRegs, pixels_from_memory.dst_x0) / 4;
+    constexpr uint32_t trigger = offsetof(BlitRegs, pixels_from_memory.src_y0) / 4 + 1;
     UploadEngine engine;
     engine.execution_mask[trigger] = true;
     Dma e;
     e.threaded = true;
     e.subchannels[3] = &engine;
     e.subchannel_type[3] = Engines::EngineTypes::Fermi2D;
-    const auto on_engine = [&c](u32 m, std::initializer_list<u32> a) {
-      c.push_back(Header(m, u32(a.size()), SubmissionMode::Increasing, 3));
-      for (u32 v : a)
+    const auto on_engine = [&c](uint32_t m, std::initializer_list<uint32_t> a) {
+      c.push_back(Header(m, uint32_t(a.size()), SubmissionMode::Increasing, 3));
+      for (uint32_t v : a)
         c.push_back(CommandHeader{v});
     };
-    const auto blit = [&](std::initializer_list<u32> surface, std::initializer_list<u32> rect) {
+    const auto blit = [&](std::initializer_list<uint32_t> surface, std::initializer_list<uint32_t> rect) {
       c.clear();
       e.posted.clear();
       // format, linear, block, depth, layer, pitch, width, height, address
@@ -1050,26 +1051,26 @@ struct WriteRanges {
   bool UnpublishedMayWrite(std::span<const std::pair<DAddr, std::size_t>> ranges);
   void ConvertWriteRanges();
   void ClearWriteRanges();
-  void FrontMemoryWrite(GPUVAddr address, u64 size);
+  void FrontMemoryWrite(GPUVAddr address, uint64_t size);
 };
 #include "writes.inc"
 
 // Two subchannels bound to one MaxwellDMA engine keep their own register writes until each
 // launches: the declared destination is the one the queued launch uses when it runs
 struct CopyEngine : Engines::EngineInterface {
-  std::array<u32, 0x800> regs{};
-  u32 launch{};
+  std::array<uint32_t, 0x800> regs{};
+  uint32_t launch{};
   std::vector<GPUVAddr> destinations;
-  void CallMethod(u32 method, u32 argument, bool) override {
+  void CallMethod(uint32_t method, uint32_t argument, bool) override {
     regs[method] = argument;
     if (method == launch) {
       using Regs = Engines::MaxwellDMA::Regs;
-      constexpr u32 offset_out = offsetof(Regs, offset_out) / 4;
+      constexpr uint32_t offset_out = offsetof(Regs, offset_out) / 4;
       destinations.push_back((GPUVAddr{regs[offset_out]} << 32) | regs[offset_out + 1]);
     }
   }
-  void CallMultiMethod(u32 method, const u32 *base, u32 amount, u32) override {
-    for (u32 i = 0; i < amount; ++i)
+  void CallMultiMethod(uint32_t method, const uint32_t *base, uint32_t amount, uint32_t) override {
+    for (uint32_t i = 0; i < amount; ++i)
       CallMethod(method, base[i], true);
   }
 };
@@ -1078,27 +1079,27 @@ struct CopyEngine : Engines::EngineInterface {
 struct Probe {
   static constexpr unsigned FetchedAddressBits = 34;
   static constexpr unsigned FetchedPageBits = 12;
-  mutable std::vector<u64> fetched_pages =
-      std::vector<u64>((u64{1} << (FetchedAddressBits - FetchedPageBits)) / 64);
+  mutable std::vector<uint64_t> fetched_pages =
+      std::vector<uint64_t>((uint64_t{1} << (FetchedAddressBits - FetchedPageBits)) / 64);
   struct KnownPage {
-    u64 page{~u64{0}};
-    u64 mapping_generation{};
-    u64 compute_write_epoch{};
+    uint64_t page{~uint64_t{0}};
+    uint64_t mapping_generation{};
+    uint64_t compute_write_epoch{};
   };
   static constexpr size_t KnownPageCount = 1024;
   mutable std::vector<KnownPage> known_pages = std::vector<KnownPage>(KnownPageCount);
   mutable bool queued_dispatch{};
-  mutable u64 launched_dispatches{};
-  mutable std::atomic<u64> completed_dispatches{};
+  mutable uint64_t launched_dispatches{};
+  mutable std::atomic<uint64_t> completed_dispatches{};
   struct UnwaitedEntry {
-    std::atomic<u64> address{}, size{}, first{}, last{};
+    std::atomic<uint64_t> address{}, size{}, first{}, last{};
   };
   static constexpr size_t UnwaitedEntryCount = 2048;
   mutable std::array<UnwaitedEntry, UnwaitedEntryCount> unwaited_entries{};
-  mutable std::atomic<u64> unwaited_count{};
+  mutable std::atomic<uint64_t> unwaited_count{};
   struct Memory {
-    u64 generation{};
-    u64 MappingGeneration() const { return generation; }
+    uint64_t generation{};
+    uint64_t MappingGeneration() const { return generation; }
     // GPU 0x10000 is device 0x200000
     std::vector<std::pair<DAddr, std::size_t>> GetSubmappedDeviceRange(GPUVAddr a, size_t s) const {
       return {{a + 0x1F0000, s}};
@@ -1106,18 +1107,18 @@ struct Probe {
   } memory_manager;
   struct Raster {
     std::vector<std::pair<DAddr, DAddr>> written;
-    u64 epoch{};
-    bool MayHaveComputeWrites(DAddr a, u64 s) {
+    uint64_t epoch{};
+    bool MayHaveComputeWrites(DAddr a, uint64_t s) {
       return std::ranges::any_of(written, [a, s](auto w) { return a < w.second && a + s > w.first; });
     }
-    u64 ComputeWriteEpoch() { return epoch; }
+    uint64_t ComputeWriteEpoch() { return epoch; }
   } raster;
   Raster *rasterizer = &raster;
-  bool FetchesNewPages(DAddr, u64) const;
+  bool FetchesNewPages(DAddr, uint64_t) const;
   bool IsKnownPushbuffer(GPUVAddr, size_t) const;
   bool DispatchMayWrite(GPUVAddr, size_t, std::span<const std::pair<DAddr, std::size_t>>) const;
   void RecordUnwaitedEntry(GPUVAddr, size_t) const;
-  bool UnwaitedEntryWritten(u64) const;
+  bool UnwaitedEntryWritten(uint64_t) const;
 };
 #include "probe.inc"
 
@@ -1218,24 +1219,24 @@ void QueuedDispatchTests() {
 void SharedEngineTests() {
   using Kind = Dma::BackWrites::Kind;
   using Regs = Engines::MaxwellDMA::Regs;
-  constexpr u32 launch = offsetof(Regs, launch_dma) / 4;
-  constexpr u32 offset_out = offsetof(Regs, offset_out) / 4;
-  constexpr u32 line_length_in = offsetof(Regs, line_length_in) / 4;
-  constexpr u32 PitchDst = 1U << 8;
+  constexpr uint32_t launch = offsetof(Regs, launch_dma) / 4;
+  constexpr uint32_t offset_out = offsetof(Regs, offset_out) / 4;
+  constexpr uint32_t line_length_in = offsetof(Regs, line_length_in) / 4;
+  constexpr uint32_t PitchDst = 1U << 8;
   CopyEngine engine;
   engine.launch = launch;
   engine.execution_mask[launch] = true;
   Dma d;
   d.threaded = true;
   d.defer = true;
-  for (const u32 channel : {2U, 4U}) {
+  for (const uint32_t channel : {2U, 4U}) {
     d.subchannels[channel] = &engine;
     d.subchannel_type[channel] = Engines::EngineTypes::MaxwellDMA;
   }
   std::vector<CommandHeader> c;
-  const auto on = [&c](u32 channel, u32 m, std::initializer_list<u32> a) {
-    c.push_back(Header(m, u32(a.size()), SubmissionMode::Increasing, channel));
-    for (u32 v : a)
+  const auto on = [&c](uint32_t channel, uint32_t m, std::initializer_list<uint32_t> a) {
+    c.push_back(Header(m, uint32_t(a.size()), SubmissionMode::Increasing, channel));
+    for (uint32_t v : a)
       c.push_back(CommandHeader{v});
   };
   // A sets X, B sets Y, A launches, then B launches
@@ -1287,7 +1288,7 @@ void UnpublishedWritesTests() {
 
 void Tests() {
   size_t cases = 0;
-  for (u32 control = 0; control < 4; ++control) {
+  for (uint32_t control = 0; control < 4; ++control) {
     for (size_t split = 1; split <= 24; ++split) {
       Fixture a, b;
       Dma d;
@@ -1295,7 +1296,7 @@ void Tests() {
       d.subchannels.fill(&a);
       ref.subchannels.fill(&b);
       for (size_t i = 0; i < Regs::NUM_REGS; ++i) {
-        a.shadow_state.reg_array[i] = b.shadow_state.reg_array[i] = u32(i * 3);
+        a.shadow_state.reg_array[i] = b.shadow_state.reg_array[i] = uint32_t(i * 3);
       }
       std::vector<CommandHeader> c;
       Append(c, MAXWELL3D_REG_INDEX(shadow_ram_control), {control});
@@ -1329,9 +1330,9 @@ void Tests() {
   // Other engines retain deferred register delivery through the default
   // implementation.
   struct Other : Engines::EngineInterface {
-    std::vector<std::pair<u32, u32>> writes;
-    void CallMethod(u32 m, u32 a, bool) override { writes.emplace_back(m, a); }
-    void CallMultiMethod(u32, const u32 *, u32, u32) override {}
+    std::vector<std::pair<uint32_t, uint32_t>> writes;
+    void CallMethod(uint32_t m, uint32_t a, bool) override { writes.emplace_back(m, a); }
+    void CallMultiMethod(uint32_t, const uint32_t *, uint32_t, uint32_t) override {}
   } other;
   Dma d;
   d.subchannel_type.fill(Engines::EngineTypes::KeplerCompute);
@@ -1345,7 +1346,7 @@ void Tests() {
   // Count dispatches without instrumenting the timed production loops.
   struct Counting : Fixture {
     unsigned runs{}, drains{}, calls{};
-    void PushMethodRun(u32 m, std::span<const CommandHeader> a) override {
+    void PushMethodRun(uint32_t m, std::span<const CommandHeader> a) override {
       ++runs;
       Fixture::PushMethodRun(m, a);
     }
@@ -1353,7 +1354,7 @@ void Tests() {
       ++drains;
       Fixture::ConsumeSinkImpl();
     }
-    void CallMethod(u32 m, u32 a, bool last) override {
+    void CallMethod(uint32_t m, uint32_t a, bool last) override {
       ++calls;
       Fixture::CallMethod(m, a, last);
     }
@@ -1363,7 +1364,7 @@ void Tests() {
   measured.subchannels.fill(&counted);
   old.subchannels.fill(&original);
   std::vector<CommandHeader> run{Header(0x700, 64, SubmissionMode::Increasing)};
-  for (u32 i = 0; i < 64; ++i)
+  for (uint32_t i = 0; i < 64; ++i)
     run.push_back(CommandHeader{i + 1});
   measured.ProcessCommands(run);
   old.ProcessCommands(run);
@@ -1388,12 +1389,12 @@ void Tests() {
     std::vector<CommandHeader> c;
     for (unsigned block = 0; block < 32; ++block) {
       Append(c, MAXWELL3D_REG_INDEX(shadow_ram_control), {rng() % 4});
-      const u32 first = 0x700 + rng() % 32, count = 1 + rng() % 32;
+      const uint32_t first = 0x700 + rng() % 32, count = 1 + rng() % 32;
       c.push_back(
           Header(first, count,
                  static_cast<SubmissionMode>(std::array{1u, 3u, 5u}[rng() % 3]),
                  rng() % 8));
-      for (u32 i = 0; i < count; ++i)
+      for (uint32_t i = 0; i < count; ++i)
         c.push_back(CommandHeader{rng()});
       Append(c, MAXWELL3D_REG_INDEX(index_buffer.count), {rng() % 4});
     }
@@ -1411,7 +1412,7 @@ void Tests() {
               cases);
 }
 template <class Pusher, class Engine = Fixture>
-double Bench(size_t run, bool changed, u32 control) {
+double Bench(size_t run, bool changed, uint32_t control) {
   Engine f;
   Pusher d;
   if constexpr (std::is_same_v<Engine, QueuedFixture>)
@@ -1420,32 +1421,32 @@ double Bench(size_t run, bool changed, u32 control) {
   f.shadow_state.shadow_ram_control =
       static_cast<Regs::ShadowRamControl>(control);
   std::vector<CommandHeader> c;
-  c.push_back(Header(0x700, u32(run), SubmissionMode::Increasing));
+  c.push_back(Header(0x700, uint32_t(run), SubmissionMode::Increasing));
   for (size_t i = 0; i < run; ++i)
-    c.push_back(CommandHeader{u32(i + 1)});
+    c.push_back(CommandHeader{uint32_t(i + 1)});
   constexpr size_t loops = 200000;
   const auto start = std::chrono::steady_clock::now();
   for (size_t i = 0; i < loops; ++i) {
     if (changed)
-      c[1].argument = u32(i);
+      c[1].argument = uint32_t(i);
     d.ProcessCommands(c);
     f.ConsumeSink();
     f.DrainStream();
   }
   const auto end = std::chrono::steady_clock::now();
   Check(f.regs.reg_array[0x700] ==
-            (control == 3 ? 0 : (changed ? u32(loops - 1) : 1)),
+            (control == 3 ? 0 : (changed ? uint32_t(loops - 1) : 1)),
         "benchmark result");
   return std::chrono::duration<double, std::nano>(end - start).count() / loops;
 }
 
 void ComputePayloadRereadTests() {
   struct ComputePayloadEngine : Engines::EngineInterface {
-    std::vector<std::vector<u32>> payloads;
+    std::vector<std::vector<uint32_t>> payloads;
     std::vector<bool> dirty_states;
     std::vector<GPUVAddr> segments;
-    void CallMethod(u32, u32, bool) override {}
-    void CallMultiMethod(u32, const u32 *data, u32 amount, u32) override {
+    void CallMethod(uint32_t, uint32_t, bool) override {}
+    void CallMultiMethod(uint32_t, const uint32_t *data, uint32_t amount, uint32_t) override {
       payloads.emplace_back(data, data + amount);
       dirty_states.push_back(current_dirty);
       segments.push_back(current_dma_segment);
@@ -1478,7 +1479,7 @@ void ComputePayloadRereadTests() {
   d.memory_manager.dirty = true;
   d.RunQueued();
   Check(d.memory_manager.rereads == 1 && engine.payloads.size() == 1 &&
-            engine.payloads[0] == std::vector<u32>{10, 20, 30} &&
+            engine.payloads[0] == std::vector<uint32_t>{10, 20, 30} &&
             engine.dirty_states == std::vector<bool>{true} &&
             engine.segments == std::vector<GPUVAddr>{0x5000},
         "compute payload was not re-read on the GPU thread");
@@ -1503,8 +1504,8 @@ void ComputePayloadRereadTests() {
   d.memory_manager.words[0x6000] = {70, 80};
   d.RunQueued();
   Check(d.memory_manager.rereads == 1 && engine.payloads.size() == 2 &&
-            engine.payloads[0] == std::vector<u32>{70, 80} &&
-            engine.payloads[1] == std::vector<u32>{7, 8} &&
+            engine.payloads[0] == std::vector<uint32_t>{70, 80} &&
+            engine.payloads[1] == std::vector<uint32_t>{7, 8} &&
             engine.dirty_states == std::vector<bool>{false, false},
         "a later ComputeInline in the same GP entry was re-read");
 
@@ -1516,7 +1517,7 @@ void ComputePayloadRereadTests() {
   d.ProcessCommands(entry);
   d.RunQueued();
   Check(d.memory_manager.rereads == 0 && engine.payloads.size() == 1 &&
-            engine.payloads[0] == std::vector<u32>{4, 5},
+            engine.payloads[0] == std::vector<uint32_t>{4, 5},
         "normal inline compute payload was unexpectedly re-read");
 }
 
@@ -1543,7 +1544,7 @@ int main(int argc, char **) try {
            after = Bench<Dma, QueuedFixture>(run, false, 2);
     std::fprintf(stderr, "queued %zu %.3f %.3f\n", run, before, after);
   }
-  for (u32 shadow : {0u, 1u, 2u, 3u})
+  for (uint32_t shadow : {0u, 1u, 2u, 3u})
     for (size_t run : {1u, 4u, 16u, 64u})
       for (bool changed : {false, true})
         for (int sample = 0; sample < 9; ++sample) {

@@ -68,7 +68,7 @@ static void Initialise(Maxwell& regs) {
     for (size_t i=0; i<regs.vertex_attrib_format.size(); ++i) {
         auto& a=regs.vertex_attrib_format[i];
         a.constant.Assign(i >= 4 ? 1U : 0U);
-        a.buffer.Assign(static_cast<u32>(i%4));
+        a.buffer.Assign(static_cast<uint32_t>(i%4));
         a.type.Assign(Maxwell::VertexAttribute::Type::Float);
         a.size.Assign(Maxwell::VertexAttribute::Size::Size_R32_G32_B32_A32);
     }
@@ -183,11 +183,11 @@ int main() try {
         DrawBlocksFixture draws;
         GuestPipelineState followed{};
         std::mt19937 random{1224};
-        const auto pick = [&](u32 count) { return static_cast<u32>(random() % count); };
+        const auto pick = [&](uint32_t count) { return static_cast<uint32_t>(random() % count); };
         size_t changed_draws{};
         for (unsigned step = 0; step < 20000; ++step) {
-            for (u32 writes = pick(3); writes != 0; --writes) {
-                const u32 slot = pick(4);
+            for (uint32_t writes = pick(3); writes != 0; --writes) {
+                const uint32_t slot = pick(4);
                 switch (pick(26)) {
                 case 0: regs->vertex_attrib_format[slot].offset.Assign(pick(8) * 4); break;
                 case 1: regs->vertex_attrib_format[slot].constant.Assign(pick(2)); break;
@@ -260,7 +260,7 @@ int main() try {
             const auto base=capture();
             for(size_t i=4;i<Maxwell::NumVertexAttributes;++i) {
                 auto& attr=regs->vertex_attrib_format[i];
-                attr.buffer.Assign(static_cast<u32>((i*17)%32));attr.offset.Assign(static_cast<u32>(i*37));
+                attr.buffer.Assign(static_cast<uint32_t>((i*17)%32));attr.offset.Assign(static_cast<uint32_t>(i*37));
                 attr.type.Assign(Maxwell::VertexAttribute::Type::UInt);
                 attr.size.Assign(Maxwell::VertexAttribute::Size::Size_R32);
             }
@@ -384,9 +384,9 @@ int main() try {
             const auto decoded=GuestPipelineState::FromWords(guest.Words());
             Check(decoded.has_value() && decoded->Words()==guest.Words() &&
                   decoded->Project(features)==projected, "recipe round-trip changed state");
-            std::array<u32, GuestPipelineState::WordCount+2> guarded{};
+            std::array<uint32_t, GuestPipelineState::WordCount+2> guarded{};
             guarded.front() = 0x12345678; guarded.back() = 0x87654321;
-            guest.WriteWords(std::span<u32,GuestPipelineState::WordCount>(guarded.data()+1,GuestPipelineState::WordCount));
+            guest.WriteWords(std::span<uint32_t,GuestPipelineState::WordCount>(guarded.data()+1,GuestPipelineState::WordCount));
             const auto legacy_words=LegacyWords(guest);
             Check(guarded.front()==0x12345678 && guarded.back()==0x87654321 &&
                   std::equal(legacy_words.begin(),legacy_words.end(),guarded.begin()+1),
@@ -453,12 +453,12 @@ int main() try {
         const auto hint = Tegra::Engines::Maxwell3D::EngineHint::None;
         const auto topology = Maxwell::PrimitiveTopology::Triangles;
         const auto features = Features(1 | 2 | 64);
-        const u64 first_two = 0xF;
+        const uint64_t first_two = 0xF;
         auto leftovers = std::make_unique<Maxwell>();
         Initialise(*leftovers);
         for (size_t i = 0; i < 4; ++i) {
             leftovers->vertex_streams[i].enable.Assign(1);
-            leftovers->vertex_streams[i].stride.Assign(16 + static_cast<u32>(i) * 8);
+            leftovers->vertex_streams[i].stride.Assign(16 + static_cast<uint32_t>(i) * 8);
         }
         leftovers->vertex_stream_instances.is_instanced[3] = 1;
         leftovers->vertex_streams[3].frequency = 7;
@@ -468,7 +468,7 @@ int main() try {
         leftovers->color_mask[0].R.Assign(1);
         leftovers->color_mask[1].G.Assign(1);
         leftovers->blend.enable[1] = 1;
-        const auto key_of = [&](u64 declared) {
+        const auto key_of = [&](uint64_t declared) {
             auto state = GuestPipelineState::Capture(*leftovers, topology, hint).Project(features);
             state.MaskUnusedState(declared);
             return state;
@@ -509,7 +509,7 @@ int main() try {
         // must find what this draw's mask cleared.
         FixedPipelineState::MaskedFields saved{};
         FixedPipelineState state{};
-        const auto draw = [&](u64 declared, bool dirty) {
+        const auto draw = [&](uint64_t declared, bool dirty) {
             FixedPipelineState::RefreshFlags flags{dirty, dirty, dirty, dirty};
             state.RestoreMaskedFields(saved);
             state.RefreshFromRegisters(*leftovers, topology, hint, features, flags);
@@ -555,13 +555,13 @@ int main() try {
         targets->rt[0].format = Tegra::RenderTargetFormat::A8B8G8R8_UNORM;
         targets->rt[2].address_low = 0x30000;
         targets->rt[2].format = Tegra::RenderTargetFormat::R16G16B16A16_FLOAT;
-        const std::vector<u32> words = GuestPipelineState::Capture(
+        const std::vector<uint32_t> words = GuestPipelineState::Capture(
             *targets, Maxwell::PrimitiveTopology::Triangles,
             Tegra::Engines::Maxwell3D::EngineHint::None).Words();
         const auto registers = GuestState::FromWords(words);
         Check(registers.has_value(), "recipe with an addressed color target dropped on export");
         Check(GuestState::ToWords(*registers) == words, "exported color targets decode differently");
-        const auto is_target_register = [](u32 key) {
+        const auto is_target_register = [](uint32_t key) {
             if (key == offsetof(Maxwell, rt_control) / 4) return true;
             for (size_t i = 0; i < Maxwell::NumRenderTargets; ++i) {
                 const size_t base = offsetof(Maxwell, rt) + i * sizeof(Target);

@@ -67,9 +67,9 @@ bool HasStagingSibling(const std::filesystem::path& path) {
     return false;
 }
 
-VideoCommon::CacheStore::Record MakeSampleRecord(u32 seed) {
+VideoCommon::CacheStore::Record MakeSampleRecord(uint32_t seed) {
     std::string env(68, '\0');
-    env[0] = 16; // code_size = 16 bytes (2 u64 words)
+    env[0] = 16; // code_size = 16 bytes (2 uint64_t words)
     env += std::string(16, static_cast<char>('A' + (seed % 26)));
     env += "metadata-" + std::to_string(seed);
     std::string key(64, 'K');
@@ -78,7 +78,7 @@ VideoCommon::CacheStore::Record MakeSampleRecord(u32 seed) {
     return VideoCommon::CacheStore::Record{{env}, key};
 }
 
-constexpr u32 Abi = 31;
+constexpr uint32_t Abi = 31;
 const std::string Context(64, 'a');
 
 void RemoveStore(const std::filesystem::path& path) {
@@ -95,7 +95,7 @@ void RemoveStore(const std::filesystem::path& path) {
 // Eight loose records, so that Compact has something to rewrite.
 std::string FillStore(const std::filesystem::path& path) {
     RemoveStore(path);
-    for (u32 i = 0; i < 8; ++i) {
+    for (uint32_t i = 0; i < 8; ++i) {
         VideoCommon::CacheStore::Append(path, Abi, MakeSampleRecord(i), nullptr, Context);
     }
     return ReadAllBytes(path);
@@ -291,29 +291,29 @@ void TestRotation(const std::filesystem::path& path) {
 
 void TestPressureThreshold() {
     using VideoCommon::MemoryBudget;
-    constexpr u64 MiB = 1024 * 1024;
-    Require(!MemoryBudget::HoldsBackSpeculation(~u64{}, 0)); // Unknown budget.
+    constexpr uint64_t MiB = 1024 * 1024;
+    Require(!MemoryBudget::HoldsBackSpeculation(~uint64_t{}, 0)); // Unknown budget.
     Require(!MemoryBudget::HoldsBackSpeculation(0, 1));
-    for (u64 budget = 1024 * MiB; budget <= 48 * 1024 * MiB; budget += 256 * MiB) {
+    for (uint64_t budget = 1024 * MiB; budget <= 48 * 1024 * MiB; budget += 256 * MiB) {
         // The levels the caches had when each computed its own
-        const s64 local = static_cast<s64>(budget);
-        const s64 target = std::min<s64>(local, 4096 * MiB);
-        const auto level = [&](s64 vacancy, s64 spacing, s64 floor) {
-            return static_cast<u64>(std::max<s64>(std::min<s64>(local - vacancy, local - spacing * MiB), floor * MiB));
+        const int64_t local = static_cast<int64_t>(budget);
+        const int64_t target = std::min<int64_t>(local, 4096 * MiB);
+        const auto level = [&](int64_t vacancy, int64_t spacing, int64_t floor) {
+            return static_cast<uint64_t>(std::max<int64_t>(std::min<int64_t>(local - vacancy, local - spacing * MiB), floor * MiB));
         };
         const MemoryBudget textures = MemoryBudget::From(budget, {.expected = 1149 * MiB, .critical = 1649 * MiB});
         const MemoryBudget buffers = MemoryBudget::From(budget, {.expected = 512 * MiB, .critical = 1024 * MiB});
-        const u64 critical = level(2 * target / 10, 512, 1649);
+        const uint64_t critical = level(2 * target / 10, 512, 1649);
         Require(textures.critical == critical && textures.expected == level(6 * target / 10, 1024, 1149));
         Require(buffers.critical == level(2 * target / 10, 512, 1024) &&
                 buffers.expected == level(6 * target / 10, 1024, 512));
-        Require(textures.minimum == static_cast<u64>((local - target) / 2));
-        Require(textures.emergency == std::max(critical, static_cast<u64>(std::max<s64>(local - 256 * MiB, 0))));
+        Require(textures.minimum == static_cast<uint64_t>((local - target) / 2));
+        Require(textures.emergency == std::max(critical, static_cast<uint64_t>(std::max<int64_t>(local - 256 * MiB, 0))));
         if (critical <= budget) {
             Require(MemoryBudget::HoldsBackSpeculation(critical, budget));
         }
         // But not while a third of a small budget, or 1.1 GiB, is still free.
-        const u64 vacant = std::min<u64>(budget / 3, 1127 * MiB);
+        const uint64_t vacant = std::min<uint64_t>(budget / 3, 1127 * MiB);
         Require(!MemoryBudget::HoldsBackSpeculation(budget - vacant, budget));
     }
 }
@@ -332,7 +332,7 @@ void TestWarmupUnderPressure() {
     using Result = Vulkan::ProgressivePipelineWarmup::DemandResult;
     Vulkan::NativePipelineBuildQueue queue(1);
     std::atomic<bool> pressured{false};
-    std::atomic<u32> builds[6]{};
+    std::atomic<uint32_t> builds[6]{};
     std::atomic<size_t> finished{};
     Vulkan::ProgressivePipelineWarmup warmup(
         queue, 6,
@@ -443,7 +443,7 @@ void TestRescalingPerResource() {
     program.stage = Shader::Stage::Compute;
     Shader::IR::Block* const block{block_pool.Create(inst_pool)};
     Shader::IR::IREmitter ir{*block};
-    const auto fetch = [&](Shader::TextureType type, u32 descriptor) {
+    const auto fetch = [&](Shader::TextureType type, uint32_t descriptor) {
         Shader::IR::TextureInstInfo info{};
         info.type.Assign(type);
         info.descriptor_index.Assign(descriptor);
@@ -467,7 +467,7 @@ void TestRescalingPerResource() {
     videoSettings.resolution_info.down_factor = 1.0f / 1.5f;
     Shader::Optimization::RescalingPass(program);
 
-    const auto follows = [](const Shader::IR::Inst* image, u32 descriptor) {
+    const auto follows = [](const Shader::IR::Inst* image, uint32_t descriptor) {
         const Shader::IR::Inst* const coords{image->Arg(1).InstRecursive()};
         for (size_t axis = 0; axis < 2; ++axis) {
             const Shader::IR::Inst* const select{coords->Arg(axis).InstRecursive()};

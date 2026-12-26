@@ -16,7 +16,7 @@ int main(int argc,char** argv)try {
     Common::ThreadWorker writer(1,"hash identity test");
     {
         GuestPipelineRecorder recorder(path,writer);
-        for(const u32 format:{0x09400000U,0x11400000U,0x09400000U,0x11400000U}){
+        for(const uint32_t format:{0x09400000U,0x11400000U,0x09400000U,0x11400000U}){
             regs->reg_array[attributes+1]=format;
             regs->reg_array[attributes+4]=format;
             const auto guest=GuestPipelineState::Capture(*regs,topology,hint);
