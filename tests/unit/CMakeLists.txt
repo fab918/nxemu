@@ -192,6 +192,17 @@ if(ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64)
     endif()
     nxemu_unit_test(test_dynarmic_side_exits LINUX)
 
+    # Returns, vector pairs, barriers, masks, linked blocks and exclusives through the emitted code.
+    add_executable(test_dynarmic_codegen dynarmic_codegen/jit.cpp
+        $<TARGET_OBJECTS:nxemu-cpu>)
+    target_include_directories(test_dynarmic_codegen PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
+    target_link_libraries(test_dynarmic_codegen PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl
+        Threads::Threads)
+    if(ARCHITECTURE_x86_64)
+        target_link_libraries(test_dynarmic_codegen PRIVATE ${_cpu_x64_libs})
+    endif()
+    nxemu_unit_test(test_dynarmic_codegen LINUX)
+
     # LSE atomics, LDAPR and pointer authentication against the Arm ARM.
     add_executable(test_dynarmic_armv8_instructions dynarmic_armv8_instructions/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
@@ -328,6 +339,39 @@ target_include_directories(test_parallel_unswizzle PRIVATE "${CMAKE_SOURCE_DIR}/
     "${CMAKE_SOURCE_DIR}/external/fmt/include")
 target_link_libraries(test_parallel_unswizzle PRIVATE nxemu_test_support common fmt::fmt Threads::Threads)
 nxemu_unit_test(test_parallel_unswizzle)
+
+add_executable(test_block_linear_swizzle block_linear_swizzle/swizzle.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/textures/decoders.cpp")
+target_include_directories(test_block_linear_swizzle PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_block_linear_swizzle PRIVATE nxemu_test_support common fmt::fmt Threads::Threads)
+nxemu_unit_test(test_block_linear_swizzle)
+
+add_executable(test_texture_fast_blocks texture_fast_blocks/blocks.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/textures/workers.cpp")
+target_include_directories(test_texture_fast_blocks PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_texture_fast_blocks PRIVATE nxemu_test_support common yuzu_common stb::headers
+    stb_dxt fmt::fmt Threads::Threads)
+nxemu_unit_test(test_texture_fast_blocks)
+
+add_executable(test_pipeline_layouts pipeline_layouts/layouts.cpp)
+target_include_directories(test_pipeline_layouts PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_pipeline_layouts PRIVATE Vulkan::Headers)
+nxemu_unit_test(test_pipeline_layouts)
+
+add_executable(test_range_containers range_containers/ranges.cpp)
+target_include_directories(test_range_containers PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/external/boost")
+if(NOT MSVC)
+    target_compile_options(test_range_containers PRIVATE -O1 -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_range_containers PRIVATE -fsanitize=address,undefined)
+endif()
+nxemu_unit_test(test_range_containers)
 
 add_executable(test_lock_both lock_both/lock_both.cpp)
 target_include_directories(test_lock_both PRIVATE "${CMAKE_SOURCE_DIR}/src")
