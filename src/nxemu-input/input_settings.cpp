@@ -171,6 +171,7 @@ const InputSetting COMMON_INPUT_SETTINGS[] = {
     {nullptr, "controller\\ringcon_analogs", &inputSettings.ringcon_analogs, ""},
     {NXInputSetting::SystemVibrationEnabled, "controller\\vibration_enabled", &inputSettings.global_vibration_enabled, true},
     {NXInputSetting::SystemEnableAccurateVibrations, "controller\\enable_accurate_vibrations", &inputSettings.global_enable_accurate_vibrations, false},
+    {NXInputSetting::SystemHdRumble, "controller\\hd_rumble", &inputSettings.enable_hd_rumble, true},
     {NXInputSetting::GameVibrationEnabled, "controller\\vibration_enabled", &inputSettings.vibration_enabled, NXInputSetting::SystemVibrationEnabled},
     {NXInputSetting::GameEnableAccurateVibrations, "controller\\enable_accurate_vibrations", &inputSettings.enable_accurate_vibrations, NXInputSetting::SystemEnableAccurateVibrations},
 };
@@ -393,6 +394,7 @@ void InitializeInputSettingDefaults()
 {
     inputSettings.vibration_enabled = true;
     inputSettings.enable_accurate_vibrations = false;
+    inputSettings.enable_hd_rumble = true;
     inputSettings.enable_raw_input = false;
     inputSettings.enable_joycon_driver = true;
     inputSettings.enable_procon_driver = false;

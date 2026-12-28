@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2018 Citra Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <chrono>
 #include <cstring>
 
 #include "common/math_util.h"
 #include "common/thread.h"
 #include "common/vector_math.h"
 #include "drivers/sdl_driver.h"
+#include "drivers/sdl_hd_rumble.h"
 #include "input_settings.h"
 #include "module_common/log.h"
 #include "yuzu_common/param_package.h"
@@ -66,6 +68,12 @@ float ApplyAmplitudeExponent(float amplitude, float exponent)
 {
     return (amplitude + std::pow(amplitude, exponent)) * 0.5f * 0xFFFF;
 }
+
+int64_t HdRumbleNowUs()
+{
+    using namespace std::chrono;
+    return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
+}
 } // Anonymous namespace
 
 static bool SDLCALL SDLEventWatcher(void * user_data, SDL_Event * event)
@@ -87,6 +95,98 @@ public:
         m_sdlController{game_controller, &SDL_CloseGamepad}
     {
         EnableMotion();
+    }
+
+    ~SDLJoystick()
+    {
+        // RenHDrum only drives an open controller; closing it takes the SDL lock anyway.
+        if (m_sdlJoystick)
+        {
+            SDL_LockJoysticks();
+            {
+                std::scoped_lock lock{m_hdMutex};
+                ReleaseHdRumble();
+            }
+            SDL_UnlockJoysticks();
+        }
+    }
+
+    /**
+     * Gives the controller to RenHDrum or takes it back, as `wanted` says. Called with the SDL
+     * joysticks locked, which keeps the lock order SDL, then m_hdMutex, used everywhere.
+     */
+    void SyncHdRumble(bool wanted)
+    {
+        std::scoped_lock lock{m_hdMutex};
+        if (m_hdWriteFailures >= MAX_FAILURES_BEFORE_FIRST_WRITE)
+        {
+            // SDL refused the packets: this controller is not on the HIDAPI Switch driver.
+            LOG_INFO(Input, "SDL refused HD Rumble packets for {}, it keeps plain rumble", GetControllerName());
+            ReleaseHdRumble();
+            m_hdRefused = true;
+        }
+        if (!wanted)
+        {
+            ReleaseHdRumble();
+            m_hdRefused = false;
+            return;
+        }
+        if (m_hdRumble || m_hdRefused || !m_sdlJoystick)
+        {
+            return;
+        }
+        m_hdRumble = SdlHdRumble::Create(m_sdlJoystick.get());
+        m_hdRefused = !m_hdRumble;
+        m_hdWrote = false;
+        m_hdActive = m_hdRumble != nullptr;
+    }
+
+    bool HasHdRumble() const
+    {
+        return m_hdActive;
+    }
+
+    // Hands one side of a guest vibration to RenHDrum. False when it does not drive this controller.
+    bool PushHdRumble(bool right_side, const VibrationStatus & vibration)
+    {
+        std::scoped_lock lock{m_hdMutex};
+        if (!m_hdRumble)
+        {
+            return false;
+        }
+        m_hdRumble->Push(right_side, vibration, HdRumbleNowUs());
+        return true;
+    }
+
+    // Writes the packet RenHDrum wants now, if any. False when this controller needs no ticks.
+    bool TickHdRumble()
+    {
+        SdlHdRumble::Packet packet{};
+        SDL_Joystick * target = nullptr;
+        {
+            std::scoped_lock lock{m_hdMutex};
+            if (!m_hdRumble || !m_hdRumble->WritesPackets())
+            {
+                return false;
+            }
+            if (m_hdRumble->Tick(HdRumbleNowUs(), packet))
+            {
+                target = m_sdlJoystick.get();
+            }
+        }
+        // Outside m_hdMutex: SDL takes its joystick lock, which is held around m_hdMutex elsewhere.
+        // SDL checks the handle, so a controller removed meanwhile only fails this write.
+        if (target != nullptr)
+        {
+            const bool written = SDL_SendJoystickEffect(target, packet.data(), static_cast<int>(packet.size()));
+            std::scoped_lock lock{m_hdMutex};
+            m_hdWrote = m_hdWrote || written;
+            if (!written && !m_hdWrote)
+            {
+                ++m_hdWriteFailures;
+            }
+        }
+        return true;
     }
 
     void EnableMotion()
@@ -262,10 +362,27 @@ public:
         return m_sdlController.get();
     }
 
+    // Callers hold m_joystickMapMutex, which also orders the writes to m_sdlJoystick.
     void SetSDLJoystick(SDL_Joystick * joystick, SDL_Gamepad * controller)
     {
-        m_sdlJoystick.reset(joystick);
-        m_sdlController.reset(controller);
+        // Closing an open handle takes the SDL lock anyway; take it first to keep the lock order.
+        const bool closing = m_sdlJoystick != nullptr;
+        if (closing)
+        {
+            SDL_LockJoysticks();
+        }
+        {
+            std::scoped_lock lock{m_hdMutex};
+            // RenHDrum still writes to the old handle: give it back before closing it.
+            ReleaseHdRumble();
+            m_hdRefused = false;
+            m_sdlJoystick.reset(joystick);
+            m_sdlController.reset(controller);
+        }
+        if (closing)
+        {
+            SDL_UnlockJoysticks();
+        }
     }
 
     bool IsJoyconLeft() const
@@ -367,11 +484,31 @@ public:
     }
 
 private:
+    // Caller holds the SDL joystick lock and m_hdMutex.
+    void ReleaseHdRumble()
+    {
+        m_hdRumble.reset();
+        m_hdActive = false;
+        m_hdWrote = false;
+        m_hdWriteFailures = 0;
+    }
+
     Common::UUID m_guid;
     int m_port;
     std::unique_ptr<SDL_Joystick, decltype(&SDL_CloseJoystick)> m_sdlJoystick;
     std::unique_ptr<SDL_Gamepad, decltype(&SDL_CloseGamepad)> m_sdlController;
     mutable std::mutex m_mutex;
+
+    // Guards m_hdRumble and its flags. Always taken last: after SDL's joystick lock and
+    // m_joystickMapMutex, never around an SDL call that could take the SDL lock first.
+    std::mutex m_hdMutex;
+    std::unique_ptr<SdlHdRumble> m_hdRumble;
+    std::atomic<bool> m_hdActive{false};
+    bool m_hdRefused{false};
+    bool m_hdWrote{false};
+    // SDL refuses packets for a controller its HIDAPI Switch driver does not run.
+    static constexpr int MAX_FAILURES_BEFORE_FIRST_WRITE = 5;
+    int m_hdWriteFailures{0};
 
     uint64_t m_lastMotionUpdate{};
     std::size_t m_motionErrorCount{};
@@ -678,6 +815,10 @@ SDLDriver::SDLDriver(std::string input_engine_) :
     SDL_AddEventWatch(&SDLEventWatcher, this);
 
     m_initialized = true;
+    if (SdlHdRumble::IsAvailable())
+    {
+        m_hdRumbleThread = std::thread([this] { HdRumbleLoop(); });
+    }
     if (m_startThread)
     {
         m_vibrationThread = std::thread([this] {
@@ -704,11 +845,15 @@ SDLDriver::SDLDriver(std::string input_engine_) :
 
 SDLDriver::~SDLDriver()
 {
+    m_initialized = false;
+    if (m_hdRumbleThread.joinable())
+    {
+        m_hdRumbleThread.join();
+    }
     // Joysticks must be closed before SDL_QuitSubSystem
     CloseJoysticks();
     SDL_RemoveEventWatch(&SDLEventWatcher, this);
 
-    m_initialized = false;
     if (m_startThread)
     {
         if (m_vibrationThread.joinable())
@@ -775,6 +920,12 @@ InputDriverResult SDLDriver::SetVibration(const PadIdentifier & identifier, cons
 {
     const std::shared_ptr<SDLJoystick> joystick = GetSDLJoystickByGUID(identifier.guid.RawString(), static_cast<int>(identifier.port));
 
+    // RenHDrum takes the game's values as they are; the right side of a controller is pad 1
+    if (joystick->PushHdRumble(identifier.pad == 1, vibration))
+    {
+        return InputDriverResult::Success;
+    }
+
     float amplitude_exponent = 0.35f;
     if (vibration.type == VibrationAmplificationType::Linear)
     {
@@ -793,17 +944,31 @@ InputDriverResult SDLDriver::SetVibration(const PadIdentifier & identifier, cons
         .type = VibrationAmplificationType::Exponential,
     };
 
+    // Plain rumble has no sides: both share one entry of the queue
+    PadIdentifier controller = identifier;
+    controller.pad = 0;
     m_vibrationQueue.Push(VibrationRequest{
-        .identifier = identifier,
+        .identifier = controller,
         .vibration = new_vibration,
     });
 
     return InputDriverResult::Success;
 }
 
+bool SDLDriver::IsVibrationStreamed(const PadIdentifier & identifier)
+{
+    return GetSDLJoystickByGUID(identifier.guid.RawString(), static_cast<int>(identifier.port))->HasHdRumble();
+}
+
 bool SDLDriver::IsVibrationEnabled(const PadIdentifier & identifier)
 {
     const std::shared_ptr<SDLJoystick> joystick = GetSDLJoystickByGUID(identifier.guid.RawString(), static_cast<int>(identifier.port));
+
+    if (joystick->HasHdRumble())
+    {
+        // A test pulse through plain rumble would only interrupt RenHDrum
+        return true;
+    }
 
     static constexpr VibrationStatus RUMBLE_TEST_VIBRATION{
         .low_amplitude = 1,
@@ -840,6 +1005,70 @@ bool SDLDriver::IsVibrationEnabled(const PadIdentifier & identifier)
 
     joystick->EnableVibration(true);
     return true;
+}
+
+void SDLDriver::HdRumbleLoop()
+{
+    using namespace std::chrono_literals;
+    Common::SetCurrentThreadName("SDL_HDRumble");
+    // Following the setting and claiming new controllers is cheap but not free: not every tick.
+    constexpr std::chrono::milliseconds SYNC_INTERVAL = 200ms;
+    std::chrono::steady_clock::time_point next_sync = std::chrono::steady_clock::now();
+    std::vector<std::shared_ptr<SDLJoystick>> joysticks;
+    while (m_initialized)
+    {
+        joysticks.clear();
+        {
+            std::scoped_lock lock{m_joystickMapMutex};
+            for (const auto & [guid, list] : m_joystickMap)
+            {
+                for (const std::shared_ptr<SDLJoystick> & joystick : list)
+                {
+                    if (joystick->GetSDLJoystick() != nullptr)
+                    {
+                        joysticks.push_back(joystick);
+                    }
+                }
+            }
+        }
+
+        const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+        if (now >= next_sync)
+        {
+            next_sync = now + SYNC_INTERVAL;
+            const bool wanted = inputSettings.enable_hd_rumble;
+            SDL_LockJoysticks();
+            for (const std::shared_ptr<SDLJoystick> & joystick : joysticks)
+            {
+                joystick->SyncHdRumble(wanted);
+            }
+            SDL_UnlockJoysticks();
+        }
+
+        bool driving = false;
+        for (const std::shared_ptr<SDLJoystick> & joystick : joysticks)
+        {
+            driving = joystick->TickHdRumble() || driving;
+        }
+        // RenHDrum paces its packets to the millisecond; idle, only the next sync matters.
+        std::this_thread::sleep_for(driving ? 1ms : 20ms);
+    }
+
+    // Leave every controller stopped and back on plain rumble.
+    joysticks.clear();
+    {
+        std::scoped_lock lock{m_joystickMapMutex};
+        for (const auto & [guid, list] : m_joystickMap)
+        {
+            joysticks.insert(joysticks.end(), list.begin(), list.end());
+        }
+    }
+    SDL_LockJoysticks();
+    for (const std::shared_ptr<SDLJoystick> & joystick : joysticks)
+    {
+        joystick->SyncHdRumble(false);
+    }
+    SDL_UnlockJoysticks();
 }
 
 void SDLDriver::SendVibrations()

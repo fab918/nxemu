@@ -435,6 +435,11 @@ public:
         return m_inputEngine->IsVibrationEnabled(m_identifier);
     }
 
+    bool IsVibrationStreamed() override
+    {
+        return m_inputEngine->IsVibrationStreamed(m_identifier);
+    }
+
     InputDriverResult SetPollingMode(InputPollingMode polling_mode) override
     {
         return m_inputEngine->SetPollingMode(m_identifier, polling_mode);

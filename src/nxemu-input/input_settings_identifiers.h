@@ -4,6 +4,7 @@ namespace NXInputSetting
 {
 constexpr const char * SystemVibrationEnabled = "nxinput:SystemVibrationEnabled";
 constexpr const char * SystemEnableAccurateVibrations = "nxinput:SystemEnableAccurateVibrations";
+constexpr const char * SystemHdRumble = "nxinput:SystemHdRumble";
 constexpr const char * GameVibrationEnabled = "nxinput:GameVibrationEnabled";
 constexpr const char * GameEnableAccurateVibrations = "nxinput:GameEnableAccurateVibrations";
 constexpr const char * Player0VibrationEnabled = "nxinput:Player0VibrationEnabled";

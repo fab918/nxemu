@@ -178,6 +178,11 @@ void InputController::LoadDevices()
 
     m_outputParams[OUTPUT_DEVICE_LEFT] = left_joycon;
     m_outputParams[OUTPUT_DEVICE_RIGHT] = right_joycon;
+    // One SDL controller serves both sides: pad 1 tells the driver a vibration is for the right one
+    if (m_outputParams[OUTPUT_DEVICE_RIGHT].Get("engine", "") == "sdl")
+    {
+        m_outputParams[OUTPUT_DEVICE_RIGHT].Set("pad", 1);
+    }
     m_outputParams[OUTPUT_DEVICE_VIRTUAL_NFC] = m_nfcParams[0];
     m_outputParams[OUTPUT_DEVICE_ANDROID] = m_androidParams;
     for (Common::ParamPackage & param : m_outputParams)

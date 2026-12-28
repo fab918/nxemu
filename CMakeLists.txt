@@ -42,6 +42,7 @@ find_package(Threads REQUIRED)
 if(NOT ANDROID)
     option(ENABLE_SDL "Use SDL for controller input and audio output" ON)
     option(ENABLE_LIBUSB "Enable direct GameCube USB adapter input" ON)
+    option(NXEMU_ENABLE_RENHDRUM "Build the RenHDrum HD Rumble engine (needs cargo)" ON)
 endif()
 if(APPLE)
     # Use Boost.Container for overlapping ICL interval lookups on libc++.

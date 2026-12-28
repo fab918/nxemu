@@ -380,6 +380,14 @@ msgid "Every change is sent: some controllers lag."
 msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "HD Rumble"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Pro Controller and wired DualSense feel every detail."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Direct keyboard access"
 msgstr ""
 

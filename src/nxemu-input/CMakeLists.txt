@@ -56,6 +56,8 @@ if(ENABLE_SDL)
         joycon/joycon.h
         drivers/sdl_driver.cpp
         drivers/sdl_driver.h
+        drivers/sdl_hd_rumble.cpp
+        drivers/sdl_hd_rumble.h
         joycon/joycon_driver.cpp
         joycon/joycon_driver.h
         joycon/calibration.cpp
@@ -122,6 +124,11 @@ target_link_libraries(nxemu-input PRIVATE
 if(ENABLE_SDL)
     target_link_libraries(nxemu-input PRIVATE SDL3::SDL3)
     target_compile_definitions(nxemu-input PRIVATE HAVE_SDL)
+    # The RenHDrum library itself is loaded at run time; only its header is needed here.
+    target_include_directories(nxemu-input SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/external/renhdrum/include)
+    if(NXEMU_SDL_HD_RUMBLE)
+        target_compile_definitions(nxemu-input PRIVATE NXEMU_SDL_HD_RUMBLE)
+    endif()
 endif()
 
 if(ENABLE_LIBUSB)

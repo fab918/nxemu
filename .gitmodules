@@ -84,3 +84,6 @@
 [submodule "external/spirv-cross"]
 	path = external/spirv-cross
 	url = https://github.com/KhronosGroup/SPIRV-Cross.git
+[submodule "external/renhdrum"]
+	path = external/renhdrum
+	url = https://github.com/trzz1214/RenHDrum.git

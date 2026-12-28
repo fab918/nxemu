@@ -132,6 +132,12 @@ public:
         return false;
     }
 
+    // True when the device needs every vibration value the game sends, unfiltered
+    virtual bool IsVibrationStreamed([[maybe_unused]] const PadIdentifier & identifier)
+    {
+        return false;
+    }
+
     virtual InputDriverResult SetPollingMode([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const InputPollingMode polling_mode)
     {
         return InputDriverResult::NotSupported;

@@ -105,6 +105,11 @@ if(APPLE)
         add_dependencies(nxemu nxemu_moltenvk)
     endif()
 endif()
+if(NXEMU_RENHDRUM_RUNTIME)
+    # Optional: the input code falls back to plain rumble when the library is missing.
+    add_dependencies(nxemu nxemu_renhdrum)
+    set_property(TARGET nxemu APPEND PROPERTY LINK_DEPENDS "${NXEMU_RENHDRUM_RUNTIME}")
+endif()
 
 if(APPLE AND NXEMU_MACOS_BUNDLE)
     set(_nxemu_icon "${CMAKE_CURRENT_SOURCE_DIR}/macos/nxemu.icns")
@@ -135,6 +140,7 @@ if(APPLE AND NXEMU_MACOS_BUNDLE)
         "-DAUDIO=$<TARGET_FILE:nxemu-audio>"
         "-DMOLTENVK=${NXEMU_MOLTENVK_RUNTIME}"
         "-DSDL=$<TARGET_FILE:SDL3-shared>"
+        "-DRENHDRUM=${NXEMU_RENHDRUM_RUNTIME}"
         "-DASSETS=${_nxemu_ui_assets}"
         "-DLANG_DIR=${_nxemu_lang_dir}"
         "-DUI_PACK=${_nxemu_ui_pack}"
@@ -193,6 +199,11 @@ else()
         add_custom_command(TARGET nxemu POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "${NXEMU_MOLTENVK_RUNTIME}" "$<TARGET_FILE_DIR:nxemu>/libMoltenVK.dylib"
+            VERBATIM)
+    endif()
+    if(NXEMU_RENHDRUM_RUNTIME)
+        add_custom_command(TARGET nxemu POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${NXEMU_RENHDRUM_RUNTIME}" "$<TARGET_FILE_DIR:nxemu>"
             VERBATIM)
     endif()
 endif()

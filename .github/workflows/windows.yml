@@ -89,6 +89,8 @@ jobs:
           $mods = New-Item -ItemType Directory -Force build/package/mods
           Get-ChildItem external/nxemu-switch-mods -Directory | Where-Object { $_.Name.EndsWith(']') } | Copy-Item -Destination $mods -Recurse
           $files = @('bin/x64/Release/nxemu.exe', 'bin/x64/Release/SDL3.dll', 'bin/x64/Release/nxemu.lang', 'config/game_defaults.json', 'bin/x64/Release/modules', 'bin/x64/Release/ui', $mods)
+          # HD Rumble engine: built when cargo is available, optional at run time.
+          if (Test-Path bin/x64/Release/renhdrum.dll) { $files += 'bin/x64/Release/renhdrum.dll' }
           if ($env:PGO -eq 'GENERATE') { $files += 'build/windows-x64-ninja/pgo' }
           Compress-Archive -Path $files -DestinationPath "package/$env:PACKAGE.zip" -Force
           # nxgpureplay is built to be checked, not shipped: leave its symbols out.

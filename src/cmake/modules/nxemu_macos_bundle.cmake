@@ -56,6 +56,11 @@ endforeach()
 file(COPY_FILE "${MOLTENVK}" "${frameworks}/libMoltenVK.dylib" ONLY_IF_DIFFERENT)
 get_filename_component(sdl_filename "${SDL}" NAME)
 file(COPY_FILE "${SDL}" "${frameworks}/${sdl_filename}" ONLY_IF_DIFFERENT)
+# Optional HD Rumble engine, loaded at run time from Frameworks.
+if(DEFINED RENHDRUM AND NOT RENHDRUM STREQUAL "" AND EXISTS "${RENHDRUM}")
+    get_filename_component(renhdrum_filename "${RENHDRUM}" NAME)
+    file(COPY_FILE "${RENHDRUM}" "${frameworks}/${renhdrum_filename}" ONLY_IF_DIFFERENT)
+endif()
 
 function(run)
     execute_process(COMMAND ${ARGN} RESULT_VARIABLE result OUTPUT_QUIET ERROR_VARIABLE error)

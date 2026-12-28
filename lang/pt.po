@@ -675,6 +675,14 @@ msgid "Every change is sent: some controllers lag."
 msgstr "Cada variação é transmitida: alguns controladores reagem tarde."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "HD Rumble"
+msgstr "Vibração HD"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Pro Controller and wired DualSense feel every detail."
+msgstr "O Pro Controller e o DualSense com cabo transmitem cada detalhe."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Log"
 msgstr "Registo"
 

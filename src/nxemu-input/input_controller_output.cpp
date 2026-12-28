@@ -23,9 +23,13 @@ bool InputController::SetVibration(InputDeviceIndex device, const InputVibration
         .high_frequency = vibration_value.high_frequency,
     };
 
+    // A device that paces the vibration itself takes every value: a repeat tells it the game still
+    // wants that vibration, and samples close together are its detail
+    const bool streamed = m_outputDevices[index]->IsVibrationStreamed();
+
     if (index < m_lastVibrationValue.size())
     {
-        if (m_lastVibrationValue[index] == vibration)
+        if (!streamed && m_lastVibrationValue[index] == vibration)
         {
             return inputSettings.vibration_enabled;
         }
@@ -45,7 +49,7 @@ bool InputController::SetVibration(InputDeviceIndex device, const InputVibration
         return false;
     }
 
-    if (!inputSettings.enable_accurate_vibrations && index < m_lastVibrationTimepoint.size())
+    if (!inputSettings.enable_accurate_vibrations && !streamed && index < m_lastVibrationTimepoint.size())
     {
         using std::chrono::duration_cast;
         using std::chrono::milliseconds;

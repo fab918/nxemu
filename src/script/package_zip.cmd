@@ -52,6 +52,7 @@ md "%base_dir%\bin\package\modules\video\"
 copy "%AppDir%\user\portable.txt" "%base_dir%\bin\package\user" || goto :EndErr
 copy "%AppDir%\nxemu.exe" "%base_dir%\bin\package" || goto :EndErr
 copy "%AppDir%\SDL3.dll" "%base_dir%\bin\package" || goto :EndErr
+if exist "%AppDir%\renhdrum.dll" (copy "%AppDir%\renhdrum.dll" "%base_dir%\bin\package" || goto :EndErr)
 copy "%base_dir%\config\game_defaults.json" "%base_dir%\bin\package" || goto :EndErr
 copy "%ModulesDir%\audio\nxemu-audio.dll" "%base_dir%\bin\package\modules\audio" || goto :EndErr
 copy "%ModulesDir%\cpu\nxemu-cpu.dll" "%base_dir%\bin\package\modules\cpu" || goto :EndErr

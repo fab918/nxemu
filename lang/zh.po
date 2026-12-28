@@ -675,6 +675,14 @@ msgid "Every change is sent: some controllers lag."
 msgstr "每个变化都会被传输：一些控制器反应较晚。"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "HD Rumble"
+msgstr "HD 震动"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Pro Controller and wired DualSense feel every detail."
+msgstr "Pro 手柄和有线连接的 DualSense 可还原每个震动细节。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Log"
 msgstr "日志"
 

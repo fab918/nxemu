@@ -152,6 +152,10 @@ rm -rf "$appdir/usr/bin/ui" "$appdir/usr/bin/user"
 cp "$runtime_dir/nxemu.lang" "$appdir/usr/bin/nxemu.lang"
 cp "$root/config/game_defaults.json" "$appdir/usr/bin/game_defaults.json"
 cp -a "$runtime_dir/ui" "$appdir/usr/bin/ui"
+# The HD Rumble engine loads from beside the executable when it was built.
+if [[ -f "$runtime_dir/librenhdrum.so" ]]; then
+    cp "$runtime_dir/librenhdrum.so" "$appdir/usr/bin/librenhdrum.so"
+fi
 # The mods that ship with NxEmu: the game folders of external/nxemu-switch-mods, with their licenses.
 rm -rf "$appdir/usr/bin/mods"
 mkdir -p "$appdir/usr/bin/mods"

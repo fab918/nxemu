@@ -180,6 +180,13 @@ public:
         return false;
     }
 
+    // True when the device paces the vibration itself and needs every value the game sends,
+    // repeats and samples a few milliseconds apart included
+    virtual bool IsVibrationStreamed()
+    {
+        return false;
+    }
+
     virtual InputDriverResult SetPollingMode([[maybe_unused]] InputPollingMode polling_mode)
     {
         return InputDriverResult::NotSupported;

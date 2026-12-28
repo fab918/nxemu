@@ -92,6 +92,7 @@ constexpr Toggle kToggles[] = {
     {"find-nvn", NXLoaderSetting::FindNvnFunctions, Store::Module, false},
     {"vibration", NXInputSetting::SystemVibrationEnabled, Store::Module, true},
     {"accurate-vibration", NXInputSetting::SystemEnableAccurateVibrations, Store::Module, true},
+    {"hd-rumble", NXInputSetting::SystemHdRumble, Store::Module, true},
     {"direct-keyboard", NXOsSetting::SystemKeyboardEnabled, Store::Module, true},
     {"airplane-mode", NXOsSetting::AirplaneMode, Store::Module, true},
     {"start-fullscreen", NXUISetting::StartGamesInFullscreen, Store::Interface, true},

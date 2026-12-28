@@ -129,6 +129,12 @@
     <ClInclude Include="drivers\sdl_driver.h">
       <Filter>Header Files\drivers</Filter>
     </ClInclude>
+    <ClCompile Include="drivers\sdl_hd_rumble.cpp">
+      <Filter>Source Files\drivers</Filter>
+    </ClCompile>
+    <ClInclude Include="drivers\sdl_hd_rumble.h">
+      <Filter>Header Files\drivers</Filter>
+    </ClInclude>
     <ClCompile Include="drivers\touch_screen.cpp">
       <Filter>Source Files\drivers</Filter>
     </ClCompile>

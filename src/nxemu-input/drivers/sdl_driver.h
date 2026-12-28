@@ -52,6 +52,8 @@ public:
 
     bool IsVibrationEnabled(const PadIdentifier & identifier) override;
 
+    bool IsVibrationStreamed(const PadIdentifier & identifier) override;
+
 private:
     void InitJoystick(SDL_JoystickID instance_id);
     void CloseJoystick(SDL_Joystick * sdl_joystick);
@@ -59,6 +61,9 @@ private:
     void CloseJoysticks();
 
     void SendVibrations();
+
+    // Gives controllers to RenHDrum as the setting says and writes its packets every millisecond
+    void HdRumbleLoop();
 
     Common::ParamPackage BuildAnalogParamPackageForButton(int port, const Common::UUID & guid, int32_t axis, float value = 0.1f) const;
     Common::ParamPackage BuildButtonParamPackageForButton(int port, const Common::UUID & guid, int32_t button) const;
@@ -88,4 +93,5 @@ private:
     std::atomic<bool> m_initialized = false;
 
     std::thread m_vibrationThread;
+    std::thread m_hdRumbleThread;
 };

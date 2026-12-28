@@ -38,6 +38,7 @@ struct InputSettings
 
     bool vibration_enabled;
     bool enable_accurate_vibrations;
+    bool enable_hd_rumble;
     bool global_vibration_enabled;
     bool global_enable_accurate_vibrations;
 

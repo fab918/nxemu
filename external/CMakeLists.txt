@@ -81,6 +81,19 @@ if(NOT ANDROID AND NOT TARGET SDL3::SDL3)
         endif()
     endif()
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_nxemu_sdl_patch}")
+    # Lets the input code pace HD Rumble writes to Switch controllers itself. Goes on top of the patch above.
+    set(_nxemu_sdl_patch "${CMAKE_CURRENT_SOURCE_DIR}/sdl-patches/0002-hd-rumble.patch")
+    execute_process(COMMAND git -C "${CMAKE_CURRENT_SOURCE_DIR}/sdl" apply --reverse --check "${_nxemu_sdl_patch}"
+                    RESULT_VARIABLE _nxemu_sdl_patched OUTPUT_QUIET ERROR_QUIET)
+    if(NOT _nxemu_sdl_patched EQUAL 0)
+        execute_process(COMMAND git -C "${CMAKE_CURRENT_SOURCE_DIR}/sdl" apply "${_nxemu_sdl_patch}"
+                        RESULT_VARIABLE _nxemu_sdl_result)
+        if(NOT _nxemu_sdl_result EQUAL 0)
+            message(FATAL_ERROR "Could not patch SDL for HD Rumble")
+        endif()
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_nxemu_sdl_patch}")
+    set(NXEMU_SDL_HD_RUMBLE ON CACHE INTERNAL "The bundled SDL exports the HD Rumble controls")
     add_subdirectory(sdl)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         # SDL leaves out a driver whose development files are missing.
@@ -120,6 +133,53 @@ if(NOT ANDROID AND NOT TARGET SDL3::SDL3)
         nxemu_set_app_output(SDL3-shared)
         set_target_properties(SDL3-shared PROPERTIES DEBUG_POSTFIX "")
     endif()
+endif()
+
+# RenHDrum: HD Rumble engine written in Rust, built with cargo. The input code loads it at
+# run time, so a build without cargo still works and keeps the plain rumble path.
+unset(NXEMU_RENHDRUM_RUNTIME CACHE)
+if(NXEMU_ENABLE_RENHDRUM AND ENABLE_SDL AND NOT CMAKE_CROSSCOMPILING)
+    find_program(NXEMU_CARGO cargo HINTS "$ENV{CARGO_HOME}/bin" "$ENV{HOME}/.cargo/bin" "$ENV{USERPROFILE}/.cargo/bin")
+    set(_nxemu_renhdrum_host_arch TRUE)
+    if(APPLE AND CMAKE_OSX_ARCHITECTURES AND NOT CMAKE_OSX_ARCHITECTURES STREQUAL CMAKE_HOST_SYSTEM_PROCESSOR)
+        set(_nxemu_renhdrum_host_arch FALSE)
+    endif()
+    if(NOT NXEMU_CARGO)
+        message(WARNING "cargo was not found: controllers keep the plain rumble path (NXEMU_ENABLE_RENHDRUM)")
+    elseif(NOT _nxemu_renhdrum_host_arch)
+        message(WARNING "RenHDrum is only built for the host architecture: controllers keep the plain rumble path")
+    else()
+        include(ExternalProject)
+        set(_nxemu_renhdrum_target_dir "${CMAKE_CURRENT_BINARY_DIR}/renhdrum")
+        if(WIN32)
+            set(_nxemu_renhdrum_file "renhdrum.dll")
+        elseif(APPLE)
+            set(_nxemu_renhdrum_file "librenhdrum.dylib")
+        else()
+            set(_nxemu_renhdrum_file "librenhdrum.so")
+        endif()
+        set(NXEMU_RENHDRUM_RUNTIME "${_nxemu_renhdrum_target_dir}/release/${_nxemu_renhdrum_file}"
+            CACHE INTERNAL "RenHDrum library the application ships")
+        set(_nxemu_renhdrum_env)
+        if(APPLE AND CMAKE_OSX_DEPLOYMENT_TARGET)
+            set(_nxemu_renhdrum_env "MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
+        endif()
+        # cargo rebuilds only what changed, so it runs on every build.
+        ExternalProject_Add(nxemu_renhdrum
+            SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/renhdrum"
+            CONFIGURE_COMMAND ""
+            BUILD_COMMAND ${CMAKE_COMMAND} -E env ${_nxemu_renhdrum_env}
+                "${NXEMU_CARGO}" rustc --release --locked --lib --crate-type cdylib
+                --manifest-path "<SOURCE_DIR>/Cargo.toml" --target-dir "${_nxemu_renhdrum_target_dir}"
+            BUILD_ALWAYS ON
+            INSTALL_COMMAND ""
+            BUILD_BYPRODUCTS "${NXEMU_RENHDRUM_RUNTIME}"
+            USES_TERMINAL_BUILD ON)
+        unset(_nxemu_renhdrum_target_dir)
+        unset(_nxemu_renhdrum_file)
+        unset(_nxemu_renhdrum_env)
+    endif()
+    unset(_nxemu_renhdrum_host_arch)
 endif()
 
 # Boost

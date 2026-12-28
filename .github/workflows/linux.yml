@@ -181,8 +181,10 @@ jobs:
           # The bundled mods: each game's folder in the mods repo is named "<game> [<title id>]".
           mkdir -p build/package/mods
           cp -a external/nxemu-switch-mods/*\] build/package/mods/
-          # The executable loads SDL by its soname, beside it.
-          tar -C bin/x64/Release --dereference -czf package/NxEmu-linux-x64.tar.gz nxemu libSDL3.so.0 nxemu.lang modules ui -C ../../../config game_defaults.json -C ../build/package mods
+          # The executable loads SDL by its soname, beside it. The HD Rumble engine is optional.
+          optional=()
+          [ -f bin/x64/Release/librenhdrum.so ] && optional+=(librenhdrum.so)
+          tar -C bin/x64/Release --dereference -czf package/NxEmu-linux-x64.tar.gz nxemu libSDL3.so.0 nxemu.lang modules ui "${optional[@]}" -C ../../../config game_defaults.json -C ../build/package mods
           tar -tzf package/NxEmu-linux-x64.tar.gz game_defaults.json
       - name: Package AppImage from the existing Release build
         working-directory: ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}

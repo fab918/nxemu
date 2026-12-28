@@ -29,7 +29,7 @@
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>$(SolutionDir)external\fmt\include;$(SolutionDir)external\sdl\include;$(SolutionDir)external\libusb\libusb;$(SolutionDir)external;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)external\fmt\include;$(SolutionDir)external\sdl\include;$(SolutionDir)external\renhdrum\include;$(SolutionDir)external\libusb\libusb;$(SolutionDir)external;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <UseStandardPreprocessor>true</UseStandardPreprocessor>
       <PreprocessorDefinitions>NOMINMAX;HAVE_SDL;HAVE_LIBUSB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
@@ -47,6 +47,7 @@
     <ClCompile Include="drivers\keyboard.cpp" />
     <ClCompile Include="drivers\mouse.cpp" />
     <ClCompile Include="drivers\sdl_driver.cpp" />
+    <ClCompile Include="drivers\sdl_hd_rumble.cpp" />
     <ClCompile Include="drivers\touch_screen.cpp" />
     <ClCompile Include="drivers\virtual_amiibo.cpp" />
     <ClCompile Include="drivers\virtual_gamepad.cpp" />
@@ -81,6 +82,7 @@
     <ClInclude Include="drivers\keyboard.h" />
     <ClInclude Include="drivers\mouse.h" />
     <ClInclude Include="drivers\sdl_driver.h" />
+    <ClInclude Include="drivers\sdl_hd_rumble.h" />
     <ClInclude Include="drivers\touch_screen.h" />
     <ClInclude Include="drivers\virtual_amiibo.h" />
     <ClInclude Include="drivers\virtual_gamepad.h" />
