@@ -188,7 +188,10 @@ void RendererVulkan::Composite(std::span<const Tegra::FramebufferConfig> framebu
     }
 
     RenderScreenshot(framebuffers);
-    if (incomplete_frames.Hold(rasterizer.TakeFrameDraws()))
+    const auto draws = rasterizer.TakeFrameDraws();
+    const bool hold = frame_hold.ShouldHold(draws.total, draws.skipped, draws.new_render_targets);
+    rasterizer.SetWaitingForScene(hold);
+    if (hold)
     {
         scheduler.Flush(nullptr, nullptr,
                         std::chrono::nanoseconds{framebuffers.front().frame_interval_ns});
@@ -206,9 +209,8 @@ void RendererVulkan::Composite(std::span<const Tegra::FramebufferConfig> framebu
         RenderWatermark(*frame);
     }
     frame->frame_interval_ns = framebuffers.front().frame_interval_ns;
-    scheduler.Flush(*frame->render_ready, nullptr,
-                    std::chrono::nanoseconds{frame->frame_interval_ns});
     present_manager.Present(frame);
+    frame_hold.Submitted();
 
     gpu.RendererFrameEndNotify();
     rasterizer.TickFrame();

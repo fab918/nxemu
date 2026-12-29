@@ -327,6 +327,12 @@ void RasterizerVulkan::UpdateDynamicStates(const IR::DrawBlocks& blocks) {
         return;
     }
     UpdateViewportsState(blocks);
+    if (!state_tracker.NeedsDynamicUpdate(
+            dynamic_mask, track_depth_bias_topology,
+            static_cast<Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology>(
+                blocks.command.args.topology))) [[likely]] {
+        return;
+    }
     UpdateScissorsState(*blocks.viewports);
     if (state_tracker.TouchDepthBias()) {
         float units = raster.depth_bias_constant;

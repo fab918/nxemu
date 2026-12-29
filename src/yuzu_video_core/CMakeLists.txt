@@ -246,6 +246,7 @@ add_library(video_core STATIC
     macro/macro_hle.h
     macro/macro_interpreter.cpp
     macro/macro_interpreter.h
+    macro/macro_jit_state.h
     coalesced_memory_copy.h
     differential_memory_copy.h
     fence_manager.h
@@ -456,6 +457,7 @@ add_library(video_core STATIC
     textures/bcn.h
     textures/decoders.cpp
     textures/decoders.h
+    textures/swizzle_x64.h
     textures/unswizzle_workers.h
     textures/texture.cpp
     textures/texture.h
@@ -771,8 +773,9 @@ else()
         -Wno-implicit-int-conversion
     )
 
-    # xbyak
+    # xbyak / oaknut
     set_source_files_properties(macro/macro_jit_x64.cpp PROPERTIES COMPILE_OPTIONS "-Wno-conversion;-Wno-shadow")
+    set_source_files_properties(macro/macro_jit_arm64.cpp PROPERTIES COMPILE_OPTIONS "-Wno-conversion;-Wno-shadow")
 
     # VMA
     set_source_files_properties(vulkan_common/vma.cpp PROPERTIES COMPILE_OPTIONS "-Wno-conversion;-Wno-unused-variable;-Wno-unused-parameter;-Wno-missing-field-initializers")
@@ -786,6 +789,18 @@ if (ARCHITECTURE_x86_64)
         macro/xbyak_util.h
     )
     target_link_libraries(video_core PUBLIC xbyak::xbyak)
+elseif (ARCHITECTURE_arm64)
+    target_sources(video_core PRIVATE
+        macro/macro_jit_arm64.cpp
+        macro/macro_jit_arm64.h
+    )
+    if (TARGET merry::oaknut)
+        target_link_libraries(video_core PRIVATE merry::oaknut)
+    elseif (TARGET oaknut)
+        target_link_libraries(video_core PRIVATE oaknut)
+    else()
+        target_include_directories(video_core PRIVATE ${CMAKE_SOURCE_DIR}/external/oaknut/include)
+    endif()
 endif()
 
 if (YUZU_USE_PRECOMPILED_HEADERS)

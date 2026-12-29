@@ -4,10 +4,15 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cstring>
 #include <ranges>
 #include <set>
 #include <span>
+
+#if defined(__APPLE__) || defined(__unix__)
+#include <unistd.h>
+#endif
 
 #include <boost/container/small_vector.hpp>
 
@@ -151,10 +156,10 @@ Buffer::~Buffer() {
         return;
     }
 
-    for (BufferView& view : views) {
-        if (view.texture) {
-            scheduler->KeepAlive(view.texture.get(), view.texture.get());
-        }
+    if (views) {
+        views->RetireAll([this](auto& texture) {
+            scheduler->KeepAlive(texture.get(), texture.get());
+        });
     }
     if (buffer) {
         // Passed as an allocation too, so the sweep drops it from the residency set.
@@ -196,13 +201,11 @@ MTL::Texture* Buffer::View(uint32_t offset, uint32_t size, VideoCore::Surface::P
         return nullptr;
     }
 
-    for (std::vector<BufferView>::iterator it = views.begin(); it != views.end(); ++it) {
-        if (it->offset == offset && it->size == size && it->format == format) {
-            if (it != views.begin()) {
-                std::rotate(views.begin(), it, it + 1);
-            }
-            return views.front().texture.get();
-        }
+    const VideoCommon::TexelViewKey key{offset, size, format};
+    if (views) {
+        if (const auto* cached = views->Find(key)) return cached->get();
+    } else {
+        views = std::make_unique<Views>();
     }
 
     const FormatInfo info = SurfaceFormat(*device, format);
@@ -268,20 +271,9 @@ MTL::Texture* Buffer::View(uint32_t offset, uint32_t size, VideoCore::Surface::P
 
     // Bounded, or a streaming buffer viewed at a moving offset keeps one texture per slice.
     // Keep the evicted view alive and resident until the GPU finishes any submission using it.
-    constexpr size_t MAX_VIEWS = 64;
-    if (views.size() >= MAX_VIEWS) {
-        if (scheduler != nullptr && views.back().texture) {
-            scheduler->KeepAlive(views.back().texture.get(), views.back().texture.get());
-        }
-        views.pop_back();
-    }
-    views.insert(views.begin(), BufferView{
-                                    .offset = offset,
-                                    .size = size,
-                                    .format = format,
-                                    .texture = std::move(texture),
-                                });
-    return views.front().texture.get();
+    return views->Insert(key, std::move(texture), [this](auto& evicted) {
+        scheduler->KeepAlive(evicted.get(), evicted.get());
+    }).get();
 }
 
 // ---------------------------------------------------------------------------
@@ -306,9 +298,119 @@ BufferCacheRuntime::BufferCacheRuntime(const Device& device_, MemoryAllocator& m
 }
 
 BufferCacheRuntime::~BufferCacheRuntime() {
+    if (host_mapped_imported_chunks > 0) {
+        LOG_INFO(Render_Metal, "Releasing {} on-demand guest RAM chunks ({} MiB imported)",
+                 host_mapped_imported_chunks, host_mapped_imported_bytes >> 20);
+        // Drain in-flight GPU work, remove chunks from residency and publish the updated
+        // residency set BEFORE releasing the MTL::Buffer handles or unpinning guest RAM.
+        scheduler.Finish();
+        for (const HostMappedChunk& chunk : host_mapped_chunks) {
+            if (chunk.buffer) {
+                device.RemoveResidentAllocation(chunk.buffer.get());
+            }
+        }
+        device.CommitResidency();
+        for (size_t index = 0; index < host_mapped_chunks.size(); ++index) {
+            HostMappedChunk& chunk = host_mapped_chunks[index];
+            if (chunk.buffer) {
+                chunk.buffer.reset();
+                if (host_mapped_on_pin) {
+                    host_mapped_on_pin(static_cast<uint64_t>(index) << HostMappedChunkBits,
+                                       chunk.size, false);
+                }
+            }
+        }
+    }
     if (prefetch_buffer) {
         scheduler.KeepAlive(prefetch_buffer.get(), prefetch_buffer.get());
     }
+}
+
+bool BufferCacheRuntime::InitHostMappedGuestMemory(
+    const uint8_t* base, uint64_t size, std::function<void(uint64_t, uint64_t, bool)> on_pin) {
+    if (!device.HasUnifiedMemory() || base == nullptr || size == 0) {
+        return false;
+    }
+
+    uint64_t page_size = 16384;
+#if defined(__APPLE__) || defined(__unix__)
+    const long host_page = ::getpagesize();
+    if (host_page > 0) {
+        page_size = static_cast<uint64_t>(host_page);
+    }
+#endif
+    const uint64_t min_align = (std::max)(uint64_t{4096}, page_size);
+    if (!std::has_single_bit(min_align) || min_align > HostMappedChunkSize ||
+        HostMappedChunkSize > device.GetMaxBufferLength() ||
+        (reinterpret_cast<uintptr_t>(base) & (min_align - 1)) != 0) {
+        LOG_WARNING(Render_Metal,
+                    "Guest RAM base alignment incompatible with Metal no-copy page alignment {}",
+                    min_align);
+        return false;
+    }
+
+    const uint64_t working_set = device.GetRecommendedWorkingSetSize();
+    const uint64_t budget = std::clamp<uint64_t>(
+        working_set / 4, static_cast<uint64_t>(256_MiB), static_cast<uint64_t>(1024_MiB));
+    const size_t num_chunks =
+        static_cast<size_t>((size + HostMappedChunkSize - 1) >> HostMappedChunkBits);
+
+    host_mapped_chunks.resize(num_chunks);
+    host_mapped_base = base;
+    host_mapped_size = size;
+    host_mapped_min_alignment = min_align;
+    host_mapped_ubo_alignment =
+        (std::max)(uint64_t{16}, static_cast<uint64_t>(GetUniformBufferAlignment()));
+    host_mapped_max_bytes = (std::min)(size, budget);
+    host_mapped_on_pin = std::move(on_pin);
+
+    LOG_INFO(Render_Metal,
+             "Guest RAM ready for on-demand Metal no-copy UBOs: {} MiB ({} x {} MiB chunks, "
+             "budget {} MiB, page align {})",
+             size >> 20, num_chunks, HostMappedChunkSize >> 20, host_mapped_max_bytes >> 20,
+             min_align);
+    return true;
+}
+
+MTL::Buffer* BufferCacheRuntime::ImportHostMappedChunk(size_t chunk_index) {
+    HostMappedChunk& chunk = host_mapped_chunks[chunk_index];
+    if (chunk.buffer || chunk.failed) {
+        return chunk.buffer.get();
+    }
+
+    const uint64_t chunk_offset = static_cast<uint64_t>(chunk_index) << HostMappedChunkBits;
+    uint64_t chunk_size = (std::min)(host_mapped_size - chunk_offset, HostMappedChunkSize);
+    chunk_size &= ~(host_mapped_min_alignment - 1);
+    if (chunk_size == 0 || host_mapped_imported_bytes + chunk_size > host_mapped_max_bytes) {
+        chunk.failed = true;
+        return nullptr;
+    }
+
+    if (host_mapped_on_pin) {
+        host_mapped_on_pin(chunk_offset, chunk_size, true);
+    }
+
+    void* const pointer = const_cast<uint8_t*>(host_mapped_base + chunk_offset);
+    Owned<MTL::Buffer> buffer = Adopt(device.GetDevice()->newBuffer(
+        pointer, static_cast<NS::UInteger>(chunk_size), MTL::ResourceStorageModeShared, nullptr));
+    if (!buffer) {
+        if (host_mapped_on_pin) {
+            host_mapped_on_pin(chunk_offset, chunk_size, false);
+        }
+        chunk.failed = true;
+        LOG_WARNING(Render_Metal, "Metal no-copy import of {} MiB guest RAM chunk at {:#x} failed",
+                    chunk_size >> 20, chunk_offset);
+        return nullptr;
+    }
+
+    buffer->setLabel(MTLSTR("nxemu host-mapped guest RAM"));
+    device.AddResidentAllocation(buffer.get());
+    chunk.gpu_address = buffer->gpuAddress();
+    chunk.size = chunk_size;
+    chunk.buffer = std::move(buffer);
+    ++host_mapped_imported_chunks;
+    host_mapped_imported_bytes += chunk_size;
+    return chunk.buffer.get();
 }
 
 bool BufferCacheRuntime::EnsureReadbackPipelines() {
@@ -679,7 +781,8 @@ void BufferCacheRuntime::CopyBuffer(MTL::Buffer* dst_buffer, MTL::Buffer* src_bu
     const size_t src_size = src_buffer->length();
     const size_t dst_size = dst_buffer->length();
     for (const VideoCommon::BufferCopy& copy : copies) {
-        if (copy.src_offset + copy.size > src_size || copy.dst_offset + copy.size > dst_size) {
+        if (copy.src_offset > src_size || copy.size > src_size - copy.src_offset ||
+            copy.dst_offset > dst_size || copy.size > dst_size - copy.dst_offset) {
             static std::atomic<uint32_t> rejected{0};
             const uint32_t n = ++rejected;
             if (n == 1 || n % 500 == 0) {
@@ -698,49 +801,52 @@ void BufferCacheRuntime::CopyBuffer(MTL::Buffer* dst_buffer, MTL::Buffer* src_bu
     }
 
     // The shared cache never flushes, Vulkan's staging memory is host coherent.
-    for (const VideoCommon::BufferCopy& copy : owned_copies) {
-        MemoryAllocator::FlushRange(src_buffer, copy.src_offset, copy.size);
+    if (MemoryAllocator::HasManagedBuffers()) {
+        for (const VideoCommon::BufferCopy& copy : owned_copies) {
+            MemoryAllocator::FlushRange(src_buffer, copy.src_offset, copy.size);
+        }
     }
 
     // Reorderable uploads get their own command buffer and leave the render pass open,
     // the path below ends it. Disabling this cost Odyssey 43 fps -> 28. Re-enabled:
     // Legends Z-A's wasted shadow map tile traffic halved, 26.0 -> 12.6 GB/s and
     // 2087 -> 1058 store/reload round trips a second, with no frame rate change.
-    if (can_reorder_upload) {
-        scheduler.RecordUpload(
-            [src_buffer, dst_buffer, copies = std::move(owned_copies)](
-                Scheduler& self, MTL4::ComputeCommandEncoder* encoder) {
-                for (const VideoCommon::BufferCopy& copy : copies) {
-                    self.EnsureUploadOrder(encoder, dst_buffer, copy.dst_offset,
-                                           copy.dst_offset + copy.size);
-                    encoder->copyFromBuffer(src_buffer, copy.src_offset, dst_buffer,
-                                            copy.dst_offset, copy.size);
-                }
-            });
-        return;
-    }
-
-    // Without this the recording thread's mirror still reports a pass open.
-    scheduler.MarkBufferWrite(dst_buffer);
-    scheduler.RequestOutsideRenderPassOperationContext();
-    if (barrier && owned_copies.size() == 1 && owned_copies[0].size != 0) {
-        const MtlBufferTransferBatch header{};
-        const MtlBufferTransferBatch::Item item =
-            MtlBufferTransferBatch::Item::MakeCopy(dst_buffer, src_buffer, owned_copies[0]);
-        scheduler.RecordVariableBatch(header, item, MtlBufferTransferBatch::MaxItems);
-        return;
-    }
-    scheduler.Record([src_buffer, dst_buffer, barrier,
-                      copies = std::move(owned_copies)](CommandContext& context) {
-        BlitEncoder encoder = context.RequestBlit(barrier);
-        if (encoder == nullptr) {
+    const auto record = [&](auto&& regions) {
+        if (can_reorder_upload) {
+            scheduler.RecordUpload(
+                [src_buffer, dst_buffer, copies = std::move(regions)](
+                    Scheduler& self, MTL4::ComputeCommandEncoder* encoder) {
+                    for (const VideoCommon::BufferCopy& copy : copies) {
+                        self.EnsureUploadOrder(encoder, dst_buffer, copy.dst_offset,
+                                               copy.dst_offset + copy.size);
+                        encoder->copyFromBuffer(src_buffer, copy.src_offset, dst_buffer,
+                                                copy.dst_offset, copy.size);
+                    }
+                });
             return;
         }
-        for (const VideoCommon::BufferCopy& copy : copies) {
-            encoder->copyFromBuffer(src_buffer, copy.src_offset, dst_buffer, copy.dst_offset,
-                                    copy.size);
-        }
-    });
+
+        // Without this the recording thread's mirror still reports a pass open.
+        scheduler.MarkBufferWrite(dst_buffer);
+        scheduler.RequestOutsideRenderPassOperationContext();
+        scheduler.Record([src_buffer, dst_buffer, barrier,
+                          copies = std::move(regions)](CommandContext& context) {
+            BlitEncoder encoder = context.RequestBlit(barrier);
+            if (encoder == nullptr) {
+                return;
+            }
+            for (const VideoCommon::BufferCopy& copy : copies) {
+                encoder->copyFromBuffer(src_buffer, copy.src_offset, dst_buffer, copy.dst_offset,
+                                        copy.size);
+            }
+        });
+    };
+    if (owned_copies.size() == 1) {
+        // Keep only the live 24 bytes in the command stream for single copies.
+        record(std::array{owned_copies.front()});
+    } else {
+        record(std::move(owned_copies));
+    }
 }
 
 void BufferCacheRuntime::ClearBuffer(MTL::Buffer* dest_buffer, uint32_t offset, size_t size,

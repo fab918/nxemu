@@ -938,6 +938,12 @@ size_t GraphicsPipelineCacheKey::Hash() const noexcept {
     return static_cast<size_t>(hash);
 }
 
+size_t GraphicsPipelineCacheKey::ShaderHash() const noexcept {
+    const uint64_t hash = Common::CityHash64(
+        reinterpret_cast<const char*>(unique_hashes.data()), sizeof(unique_hashes));
+    return static_cast<size_t>(hash);
+}
+
 size_t ComputePipelineCacheKey::Hash() const noexcept {
     const uint64_t hash = Common::CityHash64(reinterpret_cast<const char*>(this), sizeof(*this));
     return static_cast<size_t>(hash);
@@ -959,7 +965,7 @@ size_t QueryBytes(const RecordedEnvQueries& queries) {
 
 size_t EntryBytes(const CachedGraphicsStage& entry) {
     // Shader::Info alone is ~15 KiB; the MSL source is usually the larger part.
-    return sizeof(entry) + entry.msl.source.capacity() + entry.msl.entry_point.capacity() +
+    return sizeof(entry) + entry.msl.source.Text().capacity() + entry.msl.entry_point.capacity() +
            QueryBytes(entry.queries);
 }
 
@@ -1266,6 +1272,18 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
     // lifts this cap to all workers for maximum warm-cache preload throughput.
     workers->SetMaxBackgroundWorkers(live_background_workers);
     last_archive_flush = std::chrono::steady_clock::now();
+}
+
+void PipelineCache::SetWaitingForScene(bool waiting) {
+    if (waiting == waiting_for_scene) {
+        return;
+    }
+    waiting_for_scene = waiting;
+    // During a held transition, pending background builds are on the display's
+    // critical path. Keep the concurrency cap and the higher priority of mandatory
+    // draws. New background tasks return to Utility as soon as presentation resumes.
+    workers->SetBackgroundPriority(waiting ? Common::ThreadPriority::Normal
+                                           : Common::ThreadPriority::Low);
 }
 
 void PipelineCache::MaybeFlushMetal4Archive(bool graphics_added, bool compute_added) {
@@ -1852,10 +1870,10 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
                 if ((observed_mask & VideoCommon::TEXTURE_POOL_SIZE_BIT) == 0) {
                     key.texture_table_size = 0;
                 }
-                const auto [it, inserted] = compute_cache.try_emplace(key, std::move(pipeline));
-                if (inserted && it->second && recording_enabled &&
+                auto [entry, inserted] = compute_cache.Insert(key, std::move(pipeline));
+                if (inserted && entry && recording_enabled &&
                     !portable_cache_filename.empty() && !capture_context.empty()) {
-                    preloaded_compute_envs.emplace(it->second.get(), std::move(env_));
+                    preloaded_compute_envs.emplace(entry.get(), std::move(env_));
                 }
             };
         });
@@ -2430,7 +2448,7 @@ ComputePipeline* PipelineCache::TryImportedCompute(const VideoCommon::IR::Comput
         if ((observed_mask & VideoCommon::TEXTURE_POOL_SIZE_BIT) == 0) {
             normalized.texture_table_size = 0;
         }
-        const std::unordered_map<ComputePipelineCacheKey, std::unique_ptr<ComputePipeline>>::iterator it = compute_cache.try_emplace(normalized, std::move(candidate.pipeline)).first;
+        auto [entry, inserted] = compute_cache.Insert(normalized, std::move(candidate.pipeline));
         AssociatePortableRecord(candidate.portable_record_id);
         found->second.erase(cand_it);
         if (found->second.empty()) {
@@ -2438,7 +2456,7 @@ ComputePipeline* PipelineCache::TryImportedCompute(const VideoCommon::IR::Comput
         }
         LOG_DEBUG(Render_Metal, "Reused imported NXShader compute pipeline {:016x}",
                   normalized.Hash());
-        return it->second.get();
+        return entry.get();
     }
     return nullptr;
 }
@@ -2567,16 +2585,12 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
     graphics_key.hle_replacements = hle_replacements;
     NormalizeGraphicsCbufSizes(graphics_key);
 
-    std::vector<GraphicsTransition>* transitions = nullptr;
+    GraphicsTransitionTable* transitions = nullptr;
     std::unique_ptr<GraphicsPipeline>* cached = nullptr;
     if (last_graphics_entry != nullptr) {
         transitions = &graphics_transitions[last_graphics_entry];
-        for (const GraphicsTransition& transition : *transitions) {
-            if (*transition.key == graphics_key) {
-                cached = transition.pipeline;
-                break;
-            }
-        }
+        uint64_t* unused_prefix = nullptr;
+        cached = transitions->Find(graphics_key, unused_prefix);
     }
     if (cached != nullptr) {
         last_graphics_entry = cached;
@@ -2588,11 +2602,10 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
     const auto record_transition = [&](const GraphicsPipelineCacheKey* key_ptr,
                                        std::unique_ptr<GraphicsPipeline>* pipe_ptr) {
         if (transitions != nullptr) {
-            constexpr size_t MAX_TRANSITIONS = 8;
-            if (transitions->size() >= MAX_TRANSITIONS) {
-                transitions->erase(transitions->begin());
+            uint64_t* unused_prefix = nullptr;
+            if (transitions->Find(*key_ptr, unused_prefix) == nullptr) {
+                transitions->Add(*key_ptr, *key_ptr, pipe_ptr);
             }
-            transitions->push_back({key_ptr, pipe_ptr});
         }
         last_graphics_entry = pipe_ptr;
     };
@@ -2752,7 +2765,8 @@ GraphicsPipeline* PipelineCache::BuiltPipeline(GraphicsPipeline* pipeline,
 
 ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::ComputeCommand& command) {
     PublishBackgroundBuilds();
-    const VideoCommon::ShaderInfo* const shader = ComputeShader(command);
+    const auto snapshot = ComputeShader(command);
+    const auto* const shader = snapshot ? &*snapshot : nullptr;
     if (shader == nullptr) {
         return nullptr;
     }
@@ -2877,8 +2891,8 @@ ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::Co
         return pipeline;
     };
 
-    if (const std::unordered_map<ComputePipelineCacheKey, std::unique_ptr<ComputePipeline>>::iterator it = compute_cache.find(compute_key); it != compute_cache.end()) {
-        std::unique_ptr<ComputePipeline>& pipeline = it->second;
+    if (const std::unique_ptr<ComputePipeline>* found = compute_cache.Find(compute_key)) {
+        const std::unique_ptr<ComputePipeline>& pipeline = *found;
         if (pipeline == nullptr) {
             constexpr uint32_t MAX_RETRIES = 3;
             uint32_t& attempts = compute_failures[compute_key];
@@ -2887,7 +2901,7 @@ ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::Co
                 ComputePipelineCacheKey normalized = compute_key;
                 std::unique_ptr<ComputePipeline> built = MakeLive(normalized);
                 if (built) {
-                    std::unique_ptr<ComputePipeline>& target = compute_cache[normalized];
+                    auto [target, inserted] = compute_cache.Insert(normalized);
                     if (!target) {
                         target = std::move(built);
                     }
@@ -2906,7 +2920,7 @@ ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::Co
 
     ComputePipelineCacheKey normalized = compute_key;
     std::unique_ptr<ComputePipeline> built = MakeLive(normalized);
-    std::unique_ptr<ComputePipeline>& target = compute_cache[normalized];
+    auto [target, inserted] = compute_cache.Insert(normalized);
     if (!target) {
         target = std::move(built);
     }
@@ -3405,7 +3419,7 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     if (want_vs_xfb_capture && geometry_emulation != nullptr) {
         constexpr size_t VERTEX_SLOT = static_cast<size_t>(PipelineStage::Vertex);
         const Shader::Info* const vs_info = infos[VERTEX_SLOT];
-        if (geometry_emulation->capture.source.empty() || vs_info == nullptr) {
+        if (geometry_emulation->capture.source.Text().empty() || vs_info == nullptr) {
             // The pipeline still renders, the guest's feedback buffers just stay
             // unwritten.
             LOG_WARNING(Render_Metal, "Pipeline {:016x} wanted XFB capture but has no kernel",
@@ -3431,7 +3445,7 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
             // stored, and a wrong stride drifts every vertex after the first.
             {
                 uint32_t struct_bytes = 0;
-                const std::string& src = geometry_emulation->capture.source;
+                const std::string& src = geometry_emulation->capture.source.Text();
                 const size_t begin = src.find("struct main0_out");
                 const size_t end = begin == std::string::npos ? std::string::npos
                                                               : src.find("};", begin);
@@ -3523,7 +3537,8 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::BuildGraphicsNumericVariant(
 
 std::unique_ptr<ComputePipeline> PipelineCache::BuildComputeNumericVariant(
     const ComputePipelineCacheKey& key, const VideoCommon::IR::ComputeCommand& command) {
-    const VideoCommon::ShaderInfo* const shader = ComputeShader(command);
+    const auto snapshot = ComputeShader(command);
+    const auto* const shader = snapshot ? &*snapshot : nullptr;
     VideoCommon::ComputeEnvironment env{command, *gpu_memory, command.program_base,
                                         command.program_start};
     if (shader != nullptr) {

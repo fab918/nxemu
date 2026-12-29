@@ -5,6 +5,7 @@
 
 #include <array>
 #include <atomic>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <span>
@@ -21,6 +22,7 @@
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/renderer_metal/mtl_index_pass.h"
 #include "yuzu_video_core/renderer_metal/mtl_staging_buffer_pool.h"
+#include "yuzu_video_core/renderer_metal/texel_view_cache.h"
 #include "yuzu_video_core/surface.h"
 
 namespace Common {
@@ -111,19 +113,13 @@ public:
     std::shared_ptr<ReadbackShadow> readback_shadow;
 
 private:
-    struct BufferView {
-        uint32_t offset{};
-        uint32_t size{};
-        VideoCore::Surface::PixelFormat format{};
-        Owned<MTL::Texture> texture;
-    };
-
     const Device* device{};
     Scheduler* scheduler{};
     Owned<MTL::Buffer> buffer;
     uint64_t gpu_address{};
     uint8_t* mapped{};
-    std::vector<BufferView> views;
+    using Views = TexelViewCache<Owned<MTL::Texture>>;
+    std::unique_ptr<Views> views;
     VideoCommon::UsageTracker tracker;
     uint64_t last_usage_tick{};
     uint64_t previous_usage_tick{};
@@ -199,12 +195,51 @@ public:
                                                  uint32_t size) const {
         return buffer.IsRegionUsed(offset, size);
     }
-    template <typename OnPin = std::nullptr_t>
-    [[nodiscard]] bool InitHostMappedGuestMemory(const uint8_t*, uint64_t, OnPin&& = {}) noexcept {
-        return false;
+    [[nodiscard]] bool ShouldStreamComputeUniform(const Buffer& buffer, uint32_t offset,
+                                                  uint32_t size) const {
+        return buffer.IsRegionUsed(offset, size);
     }
-    [[nodiscard]] bool BindHostMappedUniformBuffer(const uint8_t*, uint32_t) noexcept {
-        return false;
+    /// Prepares the guest RAM backing for on-demand zero-copy Metal import on unified
+    /// memory (Apple Silicon) via newBufferWithBytesNoCopy. Returns false on discrete GPUs
+    /// or when the backing pointer is not page-aligned.
+    [[nodiscard]] bool InitHostMappedGuestMemory(
+        const uint8_t* base, uint64_t size,
+        std::function<void(uint64_t, uint64_t, bool)> on_pin = {});
+
+    /// Binds `size` bytes at `pointer` inside guest RAM directly as a uniform buffer.
+    /// Imports the owning 16 MiB chunk on first use; returns false if unaligned, crossing
+    /// a chunk boundary, or over the wired-memory budget.
+    [[nodiscard]] bool BindHostMappedUniformBuffer(const uint8_t* pointer, uint32_t size) {
+        if (host_mapped_base == nullptr || pointer < host_mapped_base) {
+            return false;
+        }
+        const uint64_t offset = static_cast<uint64_t>(pointer - host_mapped_base);
+        if (offset >= host_mapped_size || host_mapped_size - offset < size ||
+            (offset & (host_mapped_ubo_alignment - 1)) != 0) {
+            return false;
+        }
+        const size_t chunk_index = static_cast<size_t>(offset >> HostMappedChunkBits);
+        const uint64_t local_offset = offset & (HostMappedChunkSize - 1);
+        if (local_offset + size > HostMappedChunkSize) [[unlikely]] {
+            return false;
+        }
+        const HostMappedChunk& chunk = host_mapped_chunks[chunk_index];
+        MTL::Buffer* buffer = chunk.buffer.get();
+        if (buffer == nullptr) [[unlikely]] {
+            if (chunk.failed) {
+                return false;
+            }
+            buffer = ImportHostMappedChunk(chunk_index);
+            if (buffer == nullptr) {
+                return false;
+            }
+        }
+        if (local_offset + size > host_mapped_chunks[chunk_index].size) [[unlikely]] {
+            return false;
+        }
+        BindBuffer(buffer, static_cast<uint32_t>(local_offset), size, false,
+                   host_mapped_chunks[chunk_index].gpu_address);
+        return true;
     }
     [[nodiscard]] bool CanDifferentialReadback(const Buffer& buffer,
                                                const VideoCommon::BufferCopy& copy) const;
@@ -464,6 +499,28 @@ private:
                              uint32_t size, bool cpu_readable = false);
     void BindBuffer(MTL::Buffer* buffer, uint32_t offset, uint32_t size, bool is_written = false,
                     uint64_t gpu_address = 0);
+
+    static constexpr uint32_t HostMappedChunkBits = 24; // 16 MiB on-demand chunks
+    static constexpr uint64_t HostMappedChunkSize = uint64_t{1} << HostMappedChunkBits;
+
+    struct HostMappedChunk {
+        Owned<MTL::Buffer> buffer;
+        uint64_t gpu_address{};
+        uint64_t size{};
+        bool failed{};
+    };
+
+    [[nodiscard]] MTL::Buffer* ImportHostMappedChunk(size_t chunk_index);
+
+    const uint8_t* host_mapped_base{};
+    uint64_t host_mapped_size{};
+    uint64_t host_mapped_min_alignment{16384};
+    uint64_t host_mapped_ubo_alignment{256};
+    uint64_t host_mapped_max_bytes{};
+    std::vector<HostMappedChunk> host_mapped_chunks;
+    std::function<void(uint64_t, uint64_t, bool)> host_mapped_on_pin;
+    size_t host_mapped_imported_chunks{};
+    uint64_t host_mapped_imported_bytes{};
 
     std::array<uint16_t, 1024> linear_texture_alignments{};
     void ReserveNullBuffer();

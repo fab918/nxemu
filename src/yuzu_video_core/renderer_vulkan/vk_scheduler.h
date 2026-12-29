@@ -47,6 +47,19 @@ class StateTracker;
 
 struct QueryCacheParams;
 
+struct SubmitCallback {
+    void (*fn)(void*, void*) = nullptr;
+    void* arg0 = nullptr;
+    void* arg1 = nullptr;
+
+    explicit operator bool() const noexcept {
+        return fn != nullptr;
+    }
+    void operator()() const {
+        fn(arg0, arg1);
+    }
+};
+
 /// The scheduler abstracts command buffer and fence management with an interface that's able to do
 /// OpenGL-like operations on Vulkan command buffers.
 class Scheduler {
@@ -56,7 +69,8 @@ public:
 
     /// Sends the current execution context to the GPU.
     uint64_t Flush(VkSemaphore signal_semaphore = nullptr, VkSemaphore wait_semaphore = nullptr,
-              std::optional<std::chrono::nanoseconds> frame_budget = std::nullopt);
+                  std::optional<std::chrono::nanoseconds> frame_budget = std::nullopt,
+                  SubmitCallback after_submit = {});
 
     /// Submits the recorded work and returns the tick that covers it. With nothing recorded since
     /// the last submission, that one covers all prior work: no empty command buffer is submitted.
@@ -391,7 +405,8 @@ private:
     public:
         void ExecuteAll(vk::CommandBuffer cmdbuf, vk::CommandBuffer upload_cmdbuf);
 
-        void MarkSubmit() {
+        void MarkSubmit(SubmitCallback callback) noexcept {
+            after_submit = callback;
             submit = true;
         }
 
@@ -410,6 +425,7 @@ private:
         std::optional<std::chrono::nanoseconds> frame_budget;
 
     private:
+        SubmitCallback after_submit{};
         bool submit = false;
         bool uses_upload = false;
     };
@@ -445,7 +461,8 @@ private:
     void OpenWorkerUploadBuffer();
 
     uint64_t SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
-                        std::optional<std::chrono::nanoseconds> frame_budget = std::nullopt);
+                        std::optional<std::chrono::nanoseconds> frame_budget = std::nullopt,
+                        SubmitCallback after_submit = {});
 
     void AllocateNewContext();
 

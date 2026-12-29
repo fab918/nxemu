@@ -207,6 +207,7 @@
     <ClInclude Include="macro\macro.h" />
     <ClInclude Include="macro\macro_hle.h" />
     <ClInclude Include="macro\macro_interpreter.h" />
+    <ClInclude Include="macro\macro_jit_state.h" />
     <ClInclude Include="macro\macro_jit_x64.h" />
     <ClInclude Include="macro\xbyak_abi.h" />
     <ClInclude Include="macro\xbyak_util.h" />
@@ -306,6 +307,7 @@
     <ClInclude Include="textures\astc.h" />
     <ClInclude Include="textures\bcn.h" />
     <ClInclude Include="textures\decoders.h" />
+    <ClInclude Include="textures\swizzle_x64.h" />
     <ClInclude Include="textures\texture.h" />
     <ClInclude Include="textures\unswizzle_workers.h" />
     <ClInclude Include="textures\workers.h" />

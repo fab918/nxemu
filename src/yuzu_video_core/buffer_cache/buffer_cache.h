@@ -18,6 +18,7 @@
 #include "common/scope_exit.h"
 #include "yuzu_video_core/buffer_cache/buffer_cache_base.h"
 #include "yuzu_video_core/buffer_cache/readback_shadow.h"
+#include "yuzu_video_core/buffer_cache/copy_ranges.h"
 #include "yuzu_video_core/guest_memory.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/rare_readbacks.h"
@@ -1932,9 +1933,7 @@ void BufferCache<P>::BindHostVertexBuffers() {
         if (!flags[Dirty::VertexBuffers]) [[likely]] {
             return 0;
         }
-        return static_cast<uint32_t>(
-            ((flags >> Dirty::VertexBuffer0) & Flags{(uint64_t{1} << NUM_VERTEX_BUFFERS) - 1})
-                .to_ullong());
+        return Dirty::VertexBufferDirtyMask(flags);
     };
     uint32_t dirty_mask = channel_state->dirty_vertex_buffers_mask | flagged_mask();
     channel_state->dirty_vertex_buffers_mask = 0;
@@ -2452,9 +2451,7 @@ void BufferCache<P>::UpdateVertexBuffers() {
     }
     flags[Dirty::VertexBuffers] = false;
 
-    using Flags = Tegra::Engines::Maxwell3D::DirtyState::Flags;
-    const Flags buffers = (flags >> Dirty::VertexBuffer0) & Flags{(uint64_t{1} << NUM_VERTEX_BUFFERS) - 1};
-    const uint32_t mask = static_cast<uint32_t>(buffers.to_ullong());
+    const uint32_t mask = Dirty::VertexBufferDirtyMask(flags);
     channel_state->dirty_vertex_buffers_mask |= mask;
     for (uint32_t left = mask; left != 0; left &= left - 1) {
         UpdateVertexBuffer(static_cast<uint32_t>(std::countr_zero(left)));
@@ -2468,7 +2465,7 @@ void BufferCache<P>::UpdateVertexBuffer(uint32_t index) {
     }
     const VideoCommon::IR::VertexBuffersBlock::Buffer& range =
         ir_draw->vertex_buffers->buffers[index];
-    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) {
+    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) [[unlikely]] {
         // A stream enabled at address 0 is no buffer either way
         const Maxwell::VertexStream& array = maxwell3d->regs.vertex_streams[index];
         const GPUVAddr reg_begin = array.Address();
@@ -2773,14 +2770,14 @@ template <class P>
 BufferId BufferCache<P>::FindBuffer(DAddr device_addr, uint32_t size) {
     const uint64_t page = device_addr >> CACHING_PAGEBITS;
     if (device_addr == 0 || size == 0 || page >= page_table.size() ||
-        size > (static_cast<uint64_t>(page_table.size()) << CACHING_PAGEBITS) - device_addr) {
+        size > (static_cast<uint64_t>(page_table.size()) << CACHING_PAGEBITS) - device_addr) [[unlikely]] {
         // Bad guest buffer addresses must not index past the device page table,
         // nor create a buffer whose range extends past its last page.
         return NULL_BUFFER_ID;
     }
     FindMemo& memo = find_memos[page & (find_memos.size() - 1)];
     if (memo.page == page && memo.deletions == buffer_deletions && device_addr >= memo.begin &&
-        device_addr + size <= memo.end) {
+        device_addr + size <= memo.end) [[likely]] {
         return memo.buffer_id;
     }
     const BufferId buffer_id = page_table[page];
@@ -3089,11 +3086,14 @@ bool BufferCache<P>::SynchronizeBuffer(Buffer& buffer, DAddr device_addr, uint32
             return;
         }
         const uint64_t range_size = end - start;
-        copies.push_back(BufferCopy{
+        const BufferCopy copy{
             .src_offset = total_size_bytes,
             .dst_offset = start - buffer_start,
             .size = range_size,
-        });
+        };
+        if (copies.empty() || !ExtendCopy(copies.back(), copy)) {
+            copies.push_back(copy);
+        }
         total_size_bytes += range_size;
     };
     memory_tracker.ForEachUploadRange(device_addr, size, [&](uint64_t device_addr_out, uint64_t range_size) {
@@ -3378,11 +3378,14 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, uin
     const auto add_download = [&](DAddr start, DAddr end) {
         const uint64_t new_offset = start - buffer_addr;
         const uint64_t new_size = end - start;
-        copies.push_back(BufferCopy{
+        const BufferCopy copy{
             .src_offset = new_offset,
             .dst_offset = total_size_bytes,
             .size = new_size,
-        });
+        };
+        if (copies.empty() || !ExtendCopy(copies.back(), copy)) {
+            copies.push_back(copy);
+        }
         // Align up to avoid cache conflicts
         constexpr uint64_t align = 64ULL;
         constexpr uint64_t mask = ~(align - 1ULL);

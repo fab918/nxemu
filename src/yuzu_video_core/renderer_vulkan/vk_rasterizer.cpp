@@ -39,6 +39,7 @@
 #include "yuzu_video_core/renderer_vulkan/vk_draw_state.h"
 #include "yuzu_video_core/renderer_vulkan/vk_pipeline_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_query_cache.h"
+#include "yuzu_video_core/renderer_vulkan/color_write_mask.h"
 #include "yuzu_video_core/renderer_vulkan/vk_rasterizer.h"
 #ifdef NXEMU_VK_PASS_PROFILE
 #include "yuzu_video_core/renderer_vulkan/vk_gpu_timer.h"
@@ -61,7 +62,7 @@ using VideoCommon::ImageViewType;
 namespace {
 // Any intervening state, query, barrier or render pass command ends the batch.
 struct IndexedDrawBatch {
-    static constexpr uint32_t MaxBatchCount = 64;
+    static constexpr uint32_t MaxBatchCount = 128;
     const GraphicsPipeline* pipeline;
     uint32_t instances;
     uint32_t first_instance;
@@ -88,6 +89,32 @@ struct IndexedDrawBatch {
     }
 };
 
+struct NonIndexedDrawBatch {
+    static constexpr uint32_t MaxBatchCount = 128;
+    const GraphicsPipeline* pipeline;
+    uint32_t instances;
+    uint32_t first_instance;
+    uint32_t count;
+    uint32_t pad{};
+
+    bool CanAppend(const NonIndexedDrawBatch& next) const noexcept {
+        return pipeline == next.pipeline && instances == next.instances &&
+               first_instance == next.first_instance;
+    }
+
+    void operator()(vk::CommandBuffer cmdbuf, vk::CommandBuffer,
+                    const VkMultiDrawInfoEXT* draws, size_t draw_count) const {
+        if (!pipeline->IsBuilt()) {
+            return;
+        }
+        if (draw_count == 1) {
+            cmdbuf.Draw(draws[0].vertexCount, instances, draws[0].firstVertex, first_instance);
+        } else {
+            cmdbuf.DrawMulti(draws, static_cast<uint32_t>(draw_count), instances, first_instance);
+        }
+    }
+};
+
 Region2D ToRegion(const VkRect2D& rect) {
     return {
         Offset2D{.x = rect.offset.x, .y = rect.offset.y},
@@ -104,6 +131,12 @@ RasterizerVulkan::RasterizerVulkan(Core::Frontend::EmuWindow& emu_window_, Tegra
                                    StateTracker& state_tracker_, Scheduler& scheduler_)
     : gpu{gpu_}, device_memory{device_memory_}, device{device_},
       has_dynamic_vertex_input{SupportsDirectVertexInput(device)},
+      track_depth_bias_topology{device.IsExtExtendedDynamicStateSupported() &&
+                                device.IsExtExtendedDynamicState2Supported()},
+      dynamic_mask{StateTracker::DynamicMask(
+          device.IsExtExtendedDynamicStateSupported(), device.IsExtExtendedDynamicState2Supported(),
+          device.IsExtExtendedDynamicState2ExtrasSupported(),
+          device.IsExtExtendedDynamicState3Supported(), has_dynamic_vertex_input)},
       memory_allocator{memory_allocator_}, state_tracker{state_tracker_}, scheduler{scheduler_},
       staging_pool(device, memory_allocator, scheduler),
       indirect_scratch(device, scheduler, staging_pool), descriptor_pool(device, scheduler),
@@ -339,20 +372,33 @@ void RasterizerVulkan::Draw([[maybe_unused]] bool is_indexed, uint32_t instance_
         }
         DrawParams draw_params{MakeDrawParams(ir_draw->command.args)};
         draw_params.first_index += buffer_cache_runtime.FirstIndexBias();
-        if (draw_params.is_indexed && device.MaxMultiDrawCount() >= 2 &&
-            pipeline->CanGroupDraws() && !ir_draw->transform_feedback->enable) {
+        if (device.MaxMultiDrawCount() >= 2 && pipeline->CanGroupDraws() &&
+            !ir_draw->transform_feedback->enable) {
+            if (draw_params.is_indexed) {
+                const uint32_t max_batch =
+                    std::min(device.MaxMultiDrawCount(), IndexedDrawBatch::MaxBatchCount);
+                scheduler.RecordVariableBatch(
+                    IndexedDrawBatch{
+                        .pipeline = pipeline,
+                        .instances = draw_params.num_instances,
+                        .first_instance = draw_params.base_instance,
+                        .count = 1,
+                    },
+                    VkMultiDrawIndexedInfoEXT{draw_params.first_index, draw_params.num_vertices,
+                                              static_cast<int32_t>(draw_params.base_vertex)},
+                    max_batch);
+                return;
+            }
             const uint32_t max_batch =
-                std::min(device.MaxMultiDrawCount(), IndexedDrawBatch::MaxBatchCount);
+                std::min(device.MaxMultiDrawCount(), NonIndexedDrawBatch::MaxBatchCount);
             scheduler.RecordVariableBatch(
-                IndexedDrawBatch{
+                NonIndexedDrawBatch{
                     .pipeline = pipeline,
                     .instances = draw_params.num_instances,
                     .first_instance = draw_params.base_instance,
                     .count = 1,
                 },
-                VkMultiDrawIndexedInfoEXT{draw_params.first_index, draw_params.num_vertices,
-                                          static_cast<int32_t>(draw_params.base_vertex)},
-                max_batch);
+                VkMultiDrawInfoEXT{draw_params.base_vertex, draw_params.num_vertices}, max_batch);
             return;
         }
         scheduler.Record([pipeline, draw_params](vk::CommandBuffer cmdbuf) {
@@ -1273,13 +1319,18 @@ std::optional<FramebufferTextureInfo> RasterizerVulkan::AccelerateDisplay(
 }
 
 void RasterizerVulkan::FlushWork(const VideoCommon::IR::DrawBlocks* draw) {
-#ifdef ANDROID
+#if defined(ANDROID) || defined(__ANDROID__)
     static constexpr uint32_t DRAWS_TO_DISPATCH = 1024;
 #else
     static constexpr uint32_t DRAWS_TO_DISPATCH = 4096;
 #endif // ANDROID
 
-    static constexpr uint32_t DRAWS_TO_SUBMIT_BETWEEN_PASSES = 64;
+    const bool is_moltenvk = device.GetDriverID() == VK_DRIVER_ID_MOLTENVK;
+#if defined(ANDROID) || defined(__ANDROID__)
+    const uint32_t draws_to_submit_between_passes = 64;
+#else
+    const uint32_t draws_to_submit_between_passes = is_moltenvk ? 64u : 256u;
+#endif
 
     // Tile-based GPUs process a pass's geometry before its pixels, so long passes that are
     // cheap to split (shadow maps and other small targets) are submitted in pieces.
@@ -1292,13 +1343,12 @@ void RasterizerVulkan::FlushWork(const VideoCommon::IR::DrawBlocks* draw) {
     constexpr size_t targets = static_cast<size_t>(VideoCommon::IR::BlockKind::Targets);
     const VideoCommon::IR::BlockId next = draw ? draw->command.blocks[targets] : 0;
     const bool boundary = next != std::exchange(previous_targets, next);
-    if (boundary && draw_counter >= DRAWS_TO_SUBMIT_BETWEEN_PASSES) {
+    if (boundary && draw_counter >= draws_to_submit_between_passes) {
         const uint64_t tick = scheduler.CurrentTick();
         // Leave one submission queued ahead of the GPU. Completed ticks can be
         // stale, so bound the delay even when the completion cache lags.
-        constexpr uint32_t max_batch = 4 * DRAWS_TO_SUBMIT_BETWEEN_PASSES;
-        if (tick <= 2 || scheduler.IsFree(tick - 2) || draw_counter >= max_batch ||
-            device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
+        const uint32_t max_batch = 4u * draws_to_submit_between_passes;
+        if (tick <= 2 || scheduler.IsFree(tick - 2) || draw_counter >= max_batch || is_moltenvk) {
             if (scheduler.HasRecordedWork()) {
                 scheduler.Flush();
             }

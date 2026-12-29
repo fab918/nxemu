@@ -81,7 +81,7 @@ void MasterSemaphore::Refresh() {
             MarkDeviceLost();
             return;
         }
-        if (counter < this_tick) {
+        if (counter <= this_tick) {
             return;
         }
     } while (!gpu_tick.compare_exchange_weak(this_tick, counter, std::memory_order_release,
@@ -89,6 +89,11 @@ void MasterSemaphore::Refresh() {
 }
 
 void MasterSemaphore::Wait(uint64_t tick) {
+    // Includes fence-only devices. Avoid profiling, Android hint transitions
+    // and the free queue lock when another waiter already observed completion.
+    if (IsFree(tick)) {
+        return;
+    }
     const StallProfile profile{"gpu_wait", tick};
     if (!semaphore) {
         // If we don't support timeline semaphores, wait for the value normally
@@ -97,11 +102,6 @@ void MasterSemaphore::Wait(uint64_t tick) {
 #endif
         std::unique_lock lk{free_mutex};
         free_cv.wait(lk, [&] { return gpu_tick.load(std::memory_order_relaxed) >= tick; });
-        return;
-    }
-
-    // No need to wait if the GPU is ahead of the tick
-    if (IsFree(tick)) {
         return;
     }
 
@@ -267,7 +267,10 @@ void MasterSemaphore::WaitThread(std::stop_token token) {
         {
             std::scoped_lock lock{free_mutex};
             free_queue.push_front(std::move(fence));
-            gpu_tick.store(host_tick);
+            // Never undo the terminal tick published on device loss.
+            if (gpu_tick.load(std::memory_order_relaxed) < host_tick) {
+                gpu_tick.store(host_tick, std::memory_order_release);
+            }
         }
         // Waiters wait for different ticks: waking only one can leave the one this tick frees asleep
         free_cv.notify_all();
