@@ -38,6 +38,7 @@
 #include <nxemu/ui/library/play_time.h>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace Rml
@@ -69,6 +70,8 @@ public:
     void RevealMouseCursor();
     bool QuitRequested() const { return m_quit; }
     bool HadSessionError() const { return m_hadSessionError; }
+    // The player asked for the companion window from the Emulation menu: true once per request
+    bool TakeCompanionRequest() { return std::exchange(m_companionRequested, false); }
 
     void HandleEvent(const SDL_Event & event);
     void Update();
@@ -157,6 +160,7 @@ private:
         SpeedAccuracyHigh,
         ToggleBackgroundReadbacks,
         ToggleSkipReadbackWait,
+        ShowCompanionScreen,
         SaveBackupFirst = 840,      // one per copy of the saves of the menu's game, to restore it
         AntiAliasingFirst = 860,    // one per AntiAliasing value
         ProfileFirst = 880,         // one per profile, to play as it
@@ -218,6 +222,7 @@ private:
     void FitWindowToCards();
     void ShowSelectMenu(Rml::Element * origin);
     std::vector<MenuItem> CheatMenuItems(bool menuBar);
+    MenuItem CompanionMenuItem() const;
     void ShowGameMenu(Rml::Element * origin);
     void SetMenuRange(int id, int value);
     void SetDockedMode(bool docked);
@@ -387,6 +392,8 @@ private:
     EmulatorSession::Phase m_phase = EmulatorSession::Phase::Idle;
     Panel m_panel = Panel::RomBrowser;
     bool m_menuDirty = true;
+    std::optional<CompanionState> m_companion; // the running game's, for the menu entry
+    bool m_companionRequested = false;
     unsigned m_hotkeyRevision = 0;
     uint64_t m_lastMeasure = 0;
     std::string m_speedText;

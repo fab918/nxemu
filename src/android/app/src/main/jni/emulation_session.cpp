@@ -989,6 +989,18 @@ IOperatingSystem * EmulationSession::OperatingSystem()
     return &m_system_modules->Modules().OperatingSystem();
 }
 
+bool EmulationSession::WithCompanion(const std::function<void(ICompanionScreen &)> & fn)
+{
+    // Polled from the main thread: it skips a frame rather than wait while the modules load or unload
+    std::unique_lock lock(m_modules_mutex, std::try_to_lock);
+    if (!lock.owns_lock() || !m_system_modules || !m_system_modules->IsValid())
+    {
+        return false;
+    }
+    fn(m_system_modules->Modules().OperatingSystem().Companion());
+    return true;
+}
+
 SystemModules * EmulationSession::Modules()
 {
     if (!m_system_modules || !m_system_modules->IsValid())

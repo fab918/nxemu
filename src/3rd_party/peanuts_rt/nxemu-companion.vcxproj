@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- The companion screen runtime (see CMakeLists.txt): upstream/ as sync.py copies it, compat/msvc for MSVC. -->
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{0ccfe9ee-fcd7-4e23-b274-17ec98150a8e}</ProjectGuid>
+    <RootNamespace>nxemucompanion</RootNamespace>
+  </PropertyGroup>
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(SolutionDir)property_sheets\platform.$(Configuration).props" />
+  </ImportGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <TargetName>nxemu-companion</TargetName>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <!-- The real zlib.h before the runtime's shim, which only wraps it -->
+      <AdditionalIncludeDirectories>$(SolutionDir)external\zlib;$(ProjectDir)compat\msvc;$(ProjectDir)upstream\peanuts\rt;$(ProjectDir)upstream\peanuts\rt\shim;$(ProjectDir)upstream\include;$(ProjectDir)upstream\peanuts\third_party;$(ProjectDir)upstream\peanuts\third_party\stb;$(ProjectDir)upstream\peanuts\third_party\bc_decoder;$(ProjectDir)upstream\peanuts\third_party\astc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <ForcedIncludeFiles>$(ProjectDir)compat\msvc\nxemu_pnrt_compat.h</ForcedIncludeFiles>
+      <PreprocessorDefinitions>PNRT=1;EDEN_DSMOD_BUILD_DEV_TOOLS=0;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <ConformanceMode>true</ConformanceMode>
+      <RuntimeTypeInfo>true</RuntimeTypeInfo>
+      <WarningLevel>Level1</WarningLevel>
+      <AdditionalOptions>/bigobj /Zc:__cplusplus %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <Link>
+      <ModuleDefinitionFile>$(ProjectDir)exports\peanuts_rt.def</ModuleDefinitionFile>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="upstream\include\core\mods\*.cpp" />
+    <ClCompile Include="upstream\peanuts\rt\*.cpp" />
+    <ClCompile Include="upstream\peanuts\rt\shim\*.cpp" />
+    <ClCompile Include="upstream\peanuts\third_party\bc_decoder\bc_decoder.cpp" />
+    <ClCompile Include="upstream\peanuts\third_party\astc\video_core\textures\astc.cpp" />
+    <ClCompile Include="compat\msvc\nxemu_pnrt_compat.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="upstream\peanuts\rt\peanuts_rt.h" />
+    <ClInclude Include="compat\msvc\nxemu_pnrt_compat.h" />
+    <None Include="exports\peanuts_rt.def" />
+    <None Include="sync.py" />
+    <None Include="upstream_version.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\external\zlib.vcxproj">
+      <Project>{7a8b5c3d-4e5f-4012-9a3b-8c7d6e5f4a3b}</Project>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

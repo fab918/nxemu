@@ -26,6 +26,7 @@ namespace
         {NXOsSetting::SystemNativeZstd, NXOsSetting::GameNativeZstd, true},
         {NXCoreSetting::SystemLanguageIndex, NXOsSetting::GameLanguageIndex, false},
         {NXOsSetting::SystemSpeedLimit, NXOsSetting::GameSpeedLimit, false},
+        {NXOsSetting::SystemCompanionScreen, NXOsSetting::GameCompanionScreen, false},
         {NXVideoSetting::SystemUseDiskPipelineCache, NXVideoSetting::GameUseDiskPipelineCache, true},
         {NXVideoSetting::SystemEnableReactiveFlushing, NXVideoSetting::GameEnableReactiveFlushing, true},
         {NXCoreSetting::SystemGpuAccuracy, NXCoreSetting::GameGpuAccuracy, false, true},

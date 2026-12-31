@@ -1,5 +1,5 @@
 # Packages the RmlUi frontend as a self-contained application bundle.
-foreach(required BUNDLE EXECUTABLE LOADER CPU VIDEO OS INPUT AUDIO MOLTENVK SDL ASSETS LANG_DIR UI_PACK GAME_DEFAULTS CODESIGN INSTALL_NAME_TOOL OTOOL INFO_PLIST ICON VERSION_HEADER MINIMUM_MACOS)
+foreach(required BUNDLE EXECUTABLE LOADER CPU VIDEO OS INPUT AUDIO COMPANION MOLTENVK SDL ASSETS LANG_DIR UI_PACK GAME_DEFAULTS CODESIGN INSTALL_NAME_TOOL OTOOL INFO_PLIST ICON VERSION_HEADER MINIMUM_MACOS)
     if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
         message(FATAL_ERROR "Missing bundle input: ${required}")
     endif()
@@ -54,6 +54,9 @@ foreach(pair "LOADER|loader" "CPU|cpu" "VIDEO|video" "OS|operating_system" "INPU
     file(COPY_FILE "${${input}}" "${frameworks}/modules/${folder}/${filename}" ONLY_IF_DIFFERENT)
 endforeach()
 file(COPY_FILE "${MOLTENVK}" "${frameworks}/libMoltenVK.dylib" ONLY_IF_DIFFERENT)
+# The companion screen runtime, loaded from here when a game has a companion.
+get_filename_component(companion_filename "${COMPANION}" NAME)
+file(COPY_FILE "${COMPANION}" "${frameworks}/${companion_filename}" ONLY_IF_DIFFERENT)
 get_filename_component(sdl_filename "${SDL}" NAME)
 file(COPY_FILE "${SDL}" "${frameworks}/${sdl_filename}" ONLY_IF_DIFFERENT)
 
@@ -93,6 +96,7 @@ endfunction()
 
 set(bundled "")
 bundle_dependencies("${EXECUTABLE}")
+bundle_dependencies("${frameworks}/${companion_filename}")
 
 # Ad-hoc signing enables local execution; distribution/notarization needs a
 # developer identity. Sign nested code before sealing the application resources.

@@ -74,6 +74,7 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEve
     private val pausedFrameListener = { updatePauseLabel() }
     private val perfStatsHandler = Handler(Looper.getMainLooper())
     private var perfStatsUpdater: Runnable? = null
+    private val companionScreen by lazy { CompanionScreen(this) } // system services exist from onCreate
     private lateinit var loadingIndicator: View
     private lateinit var loadingCornerLogo: ImageView
     private lateinit var loadingCornerBanner: ImageView
@@ -136,6 +137,7 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEve
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_emulation)
+        companionScreen.attach()
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         ThemeHelper.hideSystemBars(this)
@@ -880,6 +882,7 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEve
     }
 
     override fun onDestroy() {
+        companionScreen.detach()
         if (frameListener === pausedFrameListener) {
             frameListener = null
         }

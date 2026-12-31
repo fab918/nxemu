@@ -64,6 +64,8 @@ public:
     void TogglePause();
     bool IsRunning() const;
     bool IsLaunching() const;
+    // The running game's companion screen; null while no game runs
+    ICompanionScreen * Companion();
     bool ReleasePending() const { return m_releasePending; }
     bool OwnsGameTitle() const { return m_ownsGameTitle; }
     bool IsPaused();

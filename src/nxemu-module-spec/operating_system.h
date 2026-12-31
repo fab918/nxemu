@@ -1,5 +1,6 @@
 #pragma once
 #include "base.h"
+#include "companion.h"
 #include "input.h"
 #include <stdint.h>
 
@@ -504,6 +505,7 @@ nxinterface IOperatingSystem
                             const CheatFileText * files, uint32_t count, bool reload) = 0;
     virtual void VisitCheats(CheatEntryVisitor visitor, void * context) = 0;
     virtual bool SetCheatEnabled(uint32_t id, bool enabled) = 0;
+    virtual ICompanionScreen & Companion() = 0;
 };
 
 EXPORT IOperatingSystem * CALL CreateOperatingSystem(ISystemModules & modules);

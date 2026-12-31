@@ -5058,3 +5058,46 @@ msgstr ""
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "The copy could not be restored. The save data was not changed."
 msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/nxemu/ui/companion/companion_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Companion screen"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "The pages of a game's companion package, on a second screen."
+msgstr ""
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "On a device with a second screen."
+msgstr ""
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "Always"
+msgstr ""
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "In a window when there is no second screen: to try a package."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No package"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Not supported"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Set Companion screen to Always in the settings to try a package."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Put the game's companion package in the companions folder of the user folder."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The companion could not start: the log says why."
+msgstr ""

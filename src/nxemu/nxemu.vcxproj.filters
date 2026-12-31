@@ -73,6 +73,12 @@
     <Filter Include="Header Files\ui\library">
       <UniqueIdentifier>{b83e2c57-61fa-4d09-9c4e-2a7f5d0e1b93}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Source Files\ui\companion">
+      <UniqueIdentifier>{6c1f0860-c61d-415b-b0dc-d5fe27d0b97f}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\ui\companion">
+      <UniqueIdentifier>{40c9fd02-10ee-43ec-bde5-dbe25117f9be}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Source Files\ui\applets">
       <UniqueIdentifier>{a8d9fbae-71a0-4617-9431-d89a2c457817}</UniqueIdentifier>
     </Filter>
@@ -274,6 +280,9 @@
     <ClCompile Include="ui\applets\system_browser.cpp">
       <Filter>Source Files\ui\applets</Filter>
     </ClCompile>
+    <ClCompile Include="ui\companion\companion_window.cpp">
+      <Filter>Source Files\ui\companion</Filter>
+    </ClCompile>
     <ClCompile Include="ui\views\applet_keys.cpp">
       <Filter>Source Files\ui\views</Filter>
     </ClCompile>
@@ -450,6 +459,9 @@
     </ClInclude>
     <ClInclude Include="ui\applets\system_browser.h">
       <Filter>Header Files\ui\applets</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\companion\companion_window.h">
+      <Filter>Header Files\ui\companion</Filter>
     </ClInclude>
     <ClInclude Include="ui\views\advanced_dialog.h">
       <Filter>Header Files\ui\views</Filter>

@@ -44,6 +44,7 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="companion\companion_screen.cpp" />
     <ClCompile Include="core\windows\timer_resolution.cpp" />
     <ClCompile Include="core\x64\cpu_wait.cpp" />
     <ClCompile Include="core\x64\native_clock.cpp" />
@@ -654,6 +655,7 @@
     <None Include="version.h.in" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="companion\companion_screen.h" />
     <ClInclude Include="core\windows\timer_resolution.h" />
     <ClInclude Include="core\x64\cpu_wait.h" />
     <ClInclude Include="core\x64\native_clock.h" />

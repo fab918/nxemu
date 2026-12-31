@@ -27,6 +27,8 @@ add_library(nxemu_ui STATIC
     applets/software_keyboard.h
     applets/system_browser.cpp
     applets/system_browser.h
+    companion/companion_window.cpp
+    companion/companion_window.h
     emulation/emulator_session.cpp
     emulation/emulator_session.h
     host/discord_presence.cpp

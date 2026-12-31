@@ -431,6 +431,8 @@ void UiActivity::BuildSelects()
     }
     std::sort(languages.begin(), languages.end(), [](const Option & a, const Option & b) { return std::strcmp(a.label, b.label) < 0; });
     m_selects.push_back({TrMark("Console language"), NXCoreSetting::SystemLanguageIndex, std::move(languages), nullptr, nullptr});
+    m_selects.push_back({TrMark("Companion screen"), NXOsSetting::SystemCompanionScreen,
+                         {{TrMark("Automatic"), 0, TrMark("On a device with a second screen.")}, {TrMark("Off"), 2, ""}}, nullptr, nullptr});
 }
 
 const UiActivity::Select & UiActivity::SelectFor(const char * key) const
@@ -948,6 +950,7 @@ void UiActivity::RenderSystemSettings()
         }
     }
     AppendSelectSetting(SelectFor(NXCoreSetting::SystemLanguageIndex));
+    AppendSelectSetting(SelectFor(NXOsSetting::SystemCompanionScreen));
     CommitBody();
 }
 

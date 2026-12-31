@@ -88,7 +88,7 @@ jobs:
           # The bundled mods: each game's folder in the mods repo is named "<game> [<title id>]"
           $mods = New-Item -ItemType Directory -Force build/package/mods
           Get-ChildItem external/nxemu-switch-mods -Directory | Where-Object { $_.Name.EndsWith(']') } | Copy-Item -Destination $mods -Recurse
-          $files = @('bin/x64/Release/nxemu.exe', 'bin/x64/Release/SDL3.dll', 'bin/x64/Release/nxemu.lang', 'config/game_defaults.json', 'bin/x64/Release/modules', 'bin/x64/Release/ui', $mods)
+          $files = @('bin/x64/Release/nxemu.exe', 'bin/x64/Release/SDL3.dll', 'bin/x64/Release/nxemu-companion.dll', 'bin/x64/Release/nxemu.lang', 'config/game_defaults.json', 'bin/x64/Release/modules', 'bin/x64/Release/ui', $mods)
           if ($env:PGO -eq 'GENERATE') { $files += 'build/windows-x64-ninja/pgo' }
           Compress-Archive -Path $files -DestinationPath "package/$env:PACKAGE.zip" -Force
           # nxgpureplay is built to be checked, not shipped: leave its symbols out.
@@ -101,7 +101,7 @@ jobs:
           $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path "package/$env:PACKAGE.zip"))
           $files = @($zip.Entries | Where-Object Length -gt 0 | ForEach-Object FullName)
           $zip.Dispose()
-          foreach ($required in 'nxemu.exe', 'SDL3.dll', 'nxemu.lang', 'game_defaults.json') {
+          foreach ($required in 'nxemu.exe', 'SDL3.dll', 'nxemu-companion.dll', 'nxemu.lang', 'game_defaults.json') {
             if ($files -notcontains $required) { throw "The package has no $required beside nxemu.exe" }
           }
       - uses: actions/upload-artifact@v4

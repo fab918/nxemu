@@ -4,6 +4,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <functional>
 #include <thread>
 #include <cstdint>
 #include <memory>
@@ -114,6 +115,8 @@ public:
 
     IOperatingSystem * OperatingSystem();
     SystemModules * Modules();
+    // Runs fn with the companion screen of the loaded game, the modules held (companion_jni.cpp)
+    bool WithCompanion(const std::function<void(ICompanionScreen &)> & fn);
 
 private:
     EmulationSession() = default;

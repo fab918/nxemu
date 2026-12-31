@@ -87,6 +87,12 @@ struct OSSettings
     TouchscreenInput touchscreen;
     bool enable_ring_controller;
     bool random_amiibo_id;
+
+    // Companion screen (companion/): 0 Auto, 1 Always, 2 Off. Available is set by the frontend, not saved:
+    // the device has a second screen of its own.
+    int32_t global_companion_screen;
+    int32_t companion_screen;
+    bool companion_screen_available;
 };
 
 extern OSSettings osSettings;

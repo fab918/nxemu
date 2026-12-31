@@ -131,6 +131,11 @@ bool EmulatorSession::IsLaunching() const
     return m_modules.IsLaunching();
 }
 
+ICompanionScreen * EmulatorSession::Companion()
+{
+    return IsRunning() && !IsLaunching() ? &Modules().OperatingSystem().Companion() : nullptr;
+}
+
 bool EmulatorSession::IsPaused()
 {
     return m_modules.IsValid() && IsRunning() && m_modules.Modules().OperatingSystem().IsEmulationPaused();

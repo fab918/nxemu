@@ -190,7 +190,7 @@ jobs:
           mkdir -p build/package/mods
           cp -a external/nxemu-switch-mods/*\] build/package/mods/
           # The executable loads SDL by its soname, beside it.
-          tar -C bin/${{ matrix.arch }}/Release --dereference -czf package/NxEmu-linux-${{ matrix.arch }}.tar.gz nxemu libSDL3.so.0 nxemu.lang modules ui -C ../../../config game_defaults.json -C ../build/package mods
+          tar -C bin/${{ matrix.arch }}/Release --dereference -czf package/NxEmu-linux-${{ matrix.arch }}.tar.gz nxemu libSDL3.so.0 libnxemu-companion.so nxemu.lang modules ui -C ../../../config game_defaults.json -C ../build/package mods
           tar -tzf package/NxEmu-linux-${{ matrix.arch }}.tar.gz game_defaults.json
       - name: Package AppImage from the existing Release build
         working-directory: ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}
@@ -210,12 +210,14 @@ jobs:
           test -s "$app/nxemu.lang"
           test -s "$app/game_defaults.json"
           test -s "$app/ui/main_window.rml"
+          test -s "$app/libnxemu-companion.so"
           test -s "$check_dir/squashfs-root/usr/lib/libSDL3.so.0"
           export LD_LIBRARY_PATH="$check_dir/squashfs-root/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           binaries=("$app/nxemu" "$app/modules/loader/libnxemu-loader.so"
             "$app/modules/cpu/libnxemu-cpu.so" "$app/modules/video/libnxemu-video.so"
             "$app/modules/operating_system/libnxemu-os.so" "$app/modules/input/libnxemu-input.so"
-            "$app/modules/audio/libnxemu-audio.so")
+            "$app/modules/audio/libnxemu-audio.so"
+            "$app/libnxemu-companion.so")
           for binary in "${binaries[@]}"; do
             test -s "$binary"
             dependencies=$(ldd "$binary")

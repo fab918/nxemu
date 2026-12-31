@@ -76,7 +76,8 @@ OSManager::OSManager(ISystemModules & modules) :
     m_applicationProcess(nullptr),
     m_programIndex(0),
     m_previousProgramIndex(-1),
-    m_launchType(ApplicationLaunchType::FrontendInitiated)
+    m_launchType(ApplicationLaunchType::FrontendInitiated),
+    m_companion(m_coreSystem, *this)
 {
 }
 
@@ -343,6 +344,7 @@ void OSManager::StartApplicationProcess(int32_t priority, int64_t stackSize, uin
     m_coreSystem.AddGlueRegistrationForProcess(*m_applicationProcess, version, baseGameStorageId, updateStorageId, nacpData, nacpDataLen);
     m_applicationProcess->Run(priority, stackSize);
     m_coreSystem.StartCheats();
+    m_companion.Start();
     m_coreSystem.GetAppletManager().NotifyAppletStarted(m_applicationProcess->GetProcessId());
 }
 
@@ -350,6 +352,10 @@ bool OSManager::LoadCheats(uint64_t process_id, const uint8_t build_id[32],
                            uint64_t main_address, uint64_t main_size,
                            const CheatFileText * files, uint32_t count, bool reload)
 {
+    if (!reload)
+    {
+        m_companion.SetMainModule(build_id, main_address, main_size);
+    }
     std::vector<Core::Memory::CheatEntry> cheats;
     size_t opcode_count = 0;
     for (size_t i = 0; i < count; ++i)
@@ -423,6 +429,11 @@ void OSManager::VisitCheats(CheatEntryVisitor visitor, void * context)
 bool OSManager::SetCheatEnabled(uint32_t id, bool enabled)
 {
     return m_coreSystem.SetCheatEnabled(id, enabled);
+}
+
+ICompanionScreen & OSManager::Companion()
+{
+    return m_companion;
 }
 
 bool OSManager::LoadModule(const IModuleInfo & module, uint64_t baseAddress)

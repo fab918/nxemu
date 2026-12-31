@@ -44,6 +44,7 @@ constexpr GameSetting kGameSettings[] = {
     {NXInputSetting::SystemVibrationEnabled, NXInputSetting::GameVibrationEnabled, "vibration", true},
     {NXInputSetting::SystemEnableAccurateVibrations, NXInputSetting::GameEnableAccurateVibrations, "accurate-vibration", true},
     {NXOsSetting::SystemKeyboardEnabled, NXOsSetting::GameKeyboardEnabled, "direct-keyboard", true},
+    {NXOsSetting::SystemCompanionScreen, NXOsSetting::GameCompanionScreen, "companion-screen", false},
     {NXVideoSetting::SystemUseDiskPipelineCache, NXVideoSetting::GameUseDiskPipelineCache, "disk-cache", true},
     {NXVideoSetting::SystemUseAsynchronousGPUEmulation, NXVideoSetting::GameUseAsynchronousGPUEmulation, "async-gpu", true},
     {NXVideoSetting::SystemAstcDecodeMode, NXVideoSetting::GameAstcDecodeMode, "astc", false},

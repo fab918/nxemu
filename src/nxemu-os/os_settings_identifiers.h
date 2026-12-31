@@ -43,5 +43,8 @@ namespace NXOsSetting
     constexpr const char * LoginShareAppletMode = "nxos:LoginShareAppletMode";
     constexpr const char * WifiWebAuthAppletMode = "nxos:WifiWebAuthAppletMode";
     constexpr const char * MyPageAppletMode = "nxos:MyPageAppletMode";
+    constexpr const char * SystemCompanionScreen = "nxos:SystemCompanionScreen";
+    constexpr const char * GameCompanionScreen = "nxos:GameCompanionScreen";
+    constexpr const char * CompanionScreenAvailable = "nxos:CompanionScreenAvailable";
 
 } // namespace NXOsSetting

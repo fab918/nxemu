@@ -1,0 +1,72 @@
+--- a/include/core/mods/mod_module.cpp
++++ b/include/core/mods/mod_module.cpp
+@@ -20,6 +20,10 @@
+ #include <fcntl.h>
+ #include <sys/stat.h>
+ #include <unistd.h>
++#else
++#include <atomic>  // NXEMU
++#include <fstream> // NXEMU
++extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(void); // NXEMU
+ #endif
+ 
+ #include "common/fs/path_util.h"
+@@ -44,11 +48,20 @@ std::string_view Platform() {
+     return "linux-x86_64";
+ #elif defined(__linux__) && defined(__aarch64__)
+     return "linux-aarch64";
++#elif defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__)) // NXEMU: a DLL built from the module's sources
++    return "windows-x86_64";
+ #else
+     return {};
+ #endif
+ }
+ 
++// NXEMU: the module's file name in a package and once staged
++#ifdef _WIN32
++constexpr std::string_view ModuleExtension = ".dll";
++#else
++constexpr std::string_view ModuleExtension = ".so";
++#endif
++
+ bool IsHex(std::string_view value, size_t length) {
+     return value.size() == length &&
+            std::ranges::all_of(value, [](unsigned char c) { return std::isxdigit(c) != 0; });
+@@ -153,7 +166,18 @@ void StageModule(const std::vector<u8>& bytes, const std::string& title,
+         throw std::runtime_error("cannot finish dual-screen module staging");
+     }
+ #else
+-    throw std::runtime_error("native dual-screen modules are unsupported on this platform");
++    // NXEMU: a directory of its own per load, as above; the sweep removes those a crash left behind
++    static std::atomic<u32> counter{0};
++    const auto root = CacheDirectory();
++    std::filesystem::create_directories(root);
++    directory = root / std::format("module-{}-{}", GetCurrentProcessId(), counter++);
++    std::filesystem::remove_all(directory);
++    std::filesystem::create_directories(directory);
++    std::ofstream file(directory / (title + std::string{ModuleExtension}), std::ios::binary | std::ios::trunc);
++    file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
++    if (!file.good()) {
++        throw std::runtime_error("cannot stage dual-screen module");
++    }
+ #endif
+ }
+ } // namespace
+@@ -244,7 +268,7 @@ std::unique_ptr<GameModule> GameModule::Load(FileSys::VirtualDir assets, u64 tit
+             throw std::runtime_error(std::format("package has no {} module", platform));
+         }
+         const auto& entry = libraries.at(platform);
+-        const auto expected_path = std::format("modules/{}/{}.so", platform, title);
++        const auto expected_path = std::format("modules/{}/{}{}", platform, title, ModuleExtension);
+         if (entry.at("path").get<std::string>() != expected_path) {
+             throw std::runtime_error("invalid title-ID module filename");
+         }
+@@ -255,7 +279,7 @@ std::unique_ptr<GameModule> GameModule::Load(FileSys::VirtualDir assets, u64 tit
+         }
+         auto loaded = std::unique_ptr<GameModule>{new GameModule};
+         StageModule(bytes, title, loaded->staging_directory);
+-        const auto filename = loaded->staging_directory / (title + ".so");
++        const auto filename = loaded->staging_directory / (title + std::string{ModuleExtension});
+         if (!loaded->library.Open(filename.string().c_str())) {
+ #ifndef _WIN32
+             const char* detail = dlerror();

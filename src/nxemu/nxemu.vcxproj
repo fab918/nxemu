@@ -67,6 +67,7 @@
     <ClCompile Include="ui\applets\mii_editor.cpp" />
     <ClCompile Include="ui\applets\software_keyboard.cpp" />
     <ClCompile Include="ui\applets\system_browser.cpp" />
+    <ClCompile Include="ui\companion\companion_window.cpp" />
     <ClCompile Include="ui\views\applet_keys.cpp" />
     <ClCompile Include="ui\views\advanced_dialog.cpp" />
     <ClCompile Include="ui\views\about_dialog.cpp" />
@@ -139,6 +140,7 @@
     <ClInclude Include="ui\applets\mii_editor.h" />
     <ClInclude Include="ui\applets\software_keyboard.h" />
     <ClInclude Include="ui\applets\system_browser.h" />
+    <ClInclude Include="ui\companion\companion_window.h" />
     <ClInclude Include="ui\views\advanced_dialog.h" />
     <ClInclude Include="ui\views\about_dialog.h" />
     <ClInclude Include="ui\views\controller_dialog.h" />

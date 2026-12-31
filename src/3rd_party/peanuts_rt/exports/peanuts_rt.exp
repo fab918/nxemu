@@ -1,0 +1,14 @@
+_pn_rt_create
+_pn_rt_destroy
+_pn_rt_frame
+_pn_rt_lifecycle
+_pn_rt_pad_gate
+_pn_rt_pad_state
+_pn_rt_set_companions_disabled
+_pn_rt_set_page
+_pn_rt_set_panel
+_pn_rt_set_present
+_pn_rt_status
+_pn_rt_stop_stats
+_pn_rt_tick
+_pn_rt_touch

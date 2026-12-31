@@ -150,6 +150,9 @@ install_module input libnxemu-input.so
 install_module audio libnxemu-audio.so
 rm -rf "$appdir/usr/bin/ui" "$appdir/usr/bin/user"
 cp "$runtime_dir/nxemu.lang" "$appdir/usr/bin/nxemu.lang"
+# The companion screen runtime, loaded from beside the executable when a game has a companion.
+cp -L "$runtime_dir/libnxemu-companion.so" "$appdir/usr/bin/libnxemu-companion.so"
+chmod 755 "$appdir/usr/bin/libnxemu-companion.so"
 cp "$root/config/game_defaults.json" "$appdir/usr/bin/game_defaults.json"
 cp -a "$runtime_dir/ui" "$appdir/usr/bin/ui"
 # The mods that ship with NxEmu: the game folders of external/nxemu-switch-mods, with their licenses.
@@ -168,6 +171,7 @@ done
     --deploy-deps-only "$appdir/usr/bin/modules/operating_system/libnxemu-os.so" \
     --deploy-deps-only "$appdir/usr/bin/modules/input/libnxemu-input.so" \
     --deploy-deps-only "$appdir/usr/bin/modules/audio/libnxemu-audio.so" \
+    --deploy-deps-only "$appdir/usr/bin/libnxemu-companion.so" \
     --exclude-library 'libGL.so*' \
     --exclude-library 'libGLESv2.so*' \
     --exclude-library 'libEGL.so*' \

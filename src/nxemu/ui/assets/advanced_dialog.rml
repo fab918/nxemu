@@ -247,6 +247,13 @@
                       <div class="switch-knob" />
                     </div>
                   </div>
+                  <div class="row">
+                    <div class="row-texts">
+                      <div class="row-label">Companion screen</div>
+                      <div class="row-text">The pages of a game's companion package, on a second screen.</div>
+                    </div>
+                    <select id="companion-screen" class="short" />
+                  </div>
                 </div>
               </div>
               <div class="cards-column">

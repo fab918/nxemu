@@ -251,6 +251,15 @@ Choices Memories()
     };
 }
 
+Choices CompanionScreens()
+{
+    return {
+        Numbered(Tr("Automatic"), 0, Tr("On a device with a second screen.")),
+        Numbered(Tr("Always"), 1, Tr("In a window when there is no second screen: to try a package.")),
+        Numbered(Tr("Off"), 2, {}),
+    };
+}
+
 Choices AppletModes()
 {
     return {
@@ -298,6 +307,7 @@ constexpr List kLists[] = {
     {"cpu-backend", NXCpuSetting::SystemCpuBackend, false, ProcessorEngines},
     {"cpu-accuracy", NXCpuSetting::SystemCpuAccuracy, false, ProcessorAccuracies},
     {"memory", NXOsSetting::SystemMemoryLayout, false, Memories},
+    {"companion-screen", NXOsSetting::SystemCompanionScreen, false, CompanionScreens},
     {"applet-cabinet", NXOsSetting::CabinetAppletMode, false, AppletModes},
     {"applet-controller", NXOsSetting::ControllerAppletMode, false, AppletModes},
     {"applet-data-erase", NXOsSetting::DataEraseAppletMode, false, AppletModes},

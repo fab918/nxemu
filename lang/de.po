@@ -4958,3 +4958,46 @@ msgstr "GPU · Bilder in NxEmu Captures GPU gespeichert (%1)"
 
 msgid "Cannot create the GPU capture directory in your home folder."
 msgstr "Der Ordner für GPU-Aufnahmen konnte nicht in Ihrem Benutzerordner erstellt werden."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/nxemu/ui/companion/companion_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Companion screen"
+msgstr "Begleitbildschirm"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "The pages of a game's companion package, on a second screen."
+msgstr "Die Seiten des Begleitpakets eines Spiels auf einem zweiten Bildschirm."
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "On a device with a second screen."
+msgstr "Auf einem Gerät mit zweitem Bildschirm."
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "Always"
+msgstr "Immer"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "In a window when there is no second screen: to try a package."
+msgstr "In einem Fenster, wenn kein zweiter Bildschirm vorhanden ist: zum Ausprobieren eines Pakets."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No package"
+msgstr "Kein Paket"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Not supported"
+msgstr "Nicht unterstützt"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Set Companion screen to Always in the settings to try a package."
+msgstr "Stelle „Begleitbildschirm“ in den Einstellungen auf „Immer“, um ein Paket auszuprobieren."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Put the game's companion package in the companions folder of the user folder."
+msgstr "Lege das Begleitpaket des Spiels in den Ordner companions des Benutzerordners."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The companion could not start: the log says why."
+msgstr "Der Begleitbildschirm konnte nicht starten: Das Protokoll nennt den Grund."

@@ -1,6 +1,7 @@
 #pragma once
 #include <mutex>
 #include <nxemu-module-spec/operating_system.h>
+#include "companion/companion_screen.h"
 #include "core/core.h"
 #include "emu_thread.h"
 
@@ -44,6 +45,7 @@ public:
                     const CheatFileText * files, uint32_t count, bool reload) override;
     void VisitCheats(CheatEntryVisitor visitor, void * context) override;
     bool SetCheatEnabled(uint32_t id, bool enabled) override;
+    ICompanionScreen & Companion() override;
     void MeasureGameFrames(bool measure) override;
     uint32_t GameFrameTimes(float * times, uint32_t maxCount) override;
     void SetEmulationPaused(bool paused) override;
@@ -80,4 +82,5 @@ private:
     ApplicationLaunchType m_launchType;
     std::mutex m_backgroundMutex;
     bool m_backgroundNotified{};
+    CompanionScreen m_companion;
 };

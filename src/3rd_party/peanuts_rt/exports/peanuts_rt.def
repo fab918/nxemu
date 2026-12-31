@@ -1,0 +1,15 @@
+EXPORTS
+    pn_rt_create
+    pn_rt_destroy
+    pn_rt_frame
+    pn_rt_lifecycle
+    pn_rt_pad_gate
+    pn_rt_pad_state
+    pn_rt_set_companions_disabled
+    pn_rt_set_page
+    pn_rt_set_panel
+    pn_rt_set_present
+    pn_rt_status
+    pn_rt_stop_stats
+    pn_rt_tick
+    pn_rt_touch

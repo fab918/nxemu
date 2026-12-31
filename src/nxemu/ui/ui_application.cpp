@@ -1,6 +1,7 @@
 #include "ui_application.h"
 #include "cli_options.h"
 #include "settings/ui_settings.h"
+#include "ui/companion/companion_window.h"
 #include "ui/emulation/emulator_session.h"
 #include "ui/host/shell.h"
 #include "ui/host/startup_guard.h"
@@ -418,6 +419,8 @@ int Run(UiNotification & notification, const CliOptions & options, StartupGuard 
         mainWindow.OpenGame(options.gamePath, options.programIndex.value_or(0));
     }
 
+    CompanionWindow companionWindow;
+
     uint64_t lastChange = SDL_GetTicks();
     uint64_t lastRender = 0;
     while (!mainWindow.QuitRequested())
@@ -436,7 +439,7 @@ int Run(UiNotification & notification, const CliOptions & options, StartupGuard 
             {
                 mainWindow.RequestQuit();
             }
-            else
+            else if (!companionWindow.HandleEvent(event, session.Companion()))
             {
                 mainWindow.HandleEvent(event);
             }
@@ -445,6 +448,11 @@ int Run(UiNotification & notification, const CliOptions & options, StartupGuard 
         liveResize.busy = true;
         window.SyncNativeState();
         mainWindow.Update();
+        if (mainWindow.TakeCompanionRequest())
+        {
+            companionWindow.Show();
+        }
+        companionWindow.Update(session.Companion());
         const uint64_t now = SDL_GetTicks();
         if (changed || !mainWindow.Still())
         {

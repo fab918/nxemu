@@ -849,6 +849,11 @@ void MainWindow::Update()
         m_hotkeyRevision = Hotkeys::Revision();
         m_menuDirty = true;
     }
+    if (const ICompanionScreen * companion = m_session.Companion(); (companion != nullptr ? std::optional(companion->State()) : std::nullopt) != m_companion)
+    {
+        m_companion = companion != nullptr ? std::optional(companion->State()) : std::nullopt;
+        m_menuDirty = true;
+    }
     if (m_menuDirty && !m_menuBar->IsOpen())
     {
         m_menuDirty = false;
@@ -1213,6 +1218,9 @@ void MainWindow::Run(Action action)
         SaveUISetting();
         m_menuDirty = true;
         break;
+    case Action::ShowCompanionScreen:
+        m_companionRequested = true;
+        break;
     case Action::ToggleAirplaneMode:
     {
         SettingsStore & settings = SettingsStore::GetInstance();
@@ -1559,6 +1567,31 @@ void MainWindow::Run(Action action)
     }
 }
 
+// Says whether the running game has a companion, and why not
+MenuItem MainWindow::CompanionMenuItem() const
+{
+    MenuItem item = MenuItem::Action(static_cast<int>(Action::ShowCompanionScreen), Tr("Companion screen"), {}, m_companion == CompanionState::Running);
+    switch (m_companion.value_or(CompanionState::Running))
+    {
+    case CompanionState::Running:
+        break;
+    case CompanionState::Off:
+        item.tag = Tr("Off");
+        item.hint = Tr("Set Companion screen to Always in the settings to try a package.");
+        break;
+    case CompanionState::NoPackage:
+        item.tag = Tr("No package");
+        item.hint = Tr("Put the game's companion package in the companions folder of the user folder.");
+        break;
+    case CompanionState::Refused:
+    case CompanionState::Unavailable:
+        item.tag = Tr("Not supported");
+        item.hint = Tr("The companion could not start: the log says why.");
+        break;
+    }
+    return item;
+}
+
 std::string MainWindow::ShortcutLabel(Action action) const
 {
     for (const HotkeyAction & hotkey : kHotkeyActions)
@@ -1819,6 +1852,7 @@ void MainWindow::RebuildMenu()
         action(Action::ResetWindowSize900p, "900p"),
         action(Action::ResetWindowSize1080p, "1080p"),
     }));
+    emulation.push_back(CompanionMenuItem());
     emulation.push_back(MenuItem::Separator());
     emulation.push_back(check(Action::TogglePerformance, Tr("Show performance"), uiSettings.showPerformance));
     emulation.push_back(MenuItem::Separator());

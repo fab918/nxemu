@@ -3,6 +3,7 @@ set(_nxemu_desktop_ui "${CMAKE_SOURCE_DIR}/src/nxemu/ui")
 
 add_library(nxemu-android SHARED
     android_render_window.cpp
+    companion_jni.cpp
     emulation_session.cpp
     native.cpp
     native_input.cpp

@@ -156,6 +156,9 @@ static OsSetting settings[] = {
         {NXOsSetting::GameCpuHleSynchronization, "system\\cpu_hle_synchronization", &osSettings.cpu_hle_synchronization, NXOsSetting::SystemCpuHleSynchronization},
         {NXOsSetting::GameNativeZstd, "system\\native_zstd", &osSettings.native_zstd, NXOsSetting::SystemNativeZstd},
         {NXOsSetting::GameKeyboardEnabled, "controller\\keyboard_enabled", &osSettings.keyboard_enabled, NXOsSetting::SystemKeyboardEnabled},
+        {NXOsSetting::SystemCompanionScreen, "system\\companion_screen", &osSettings.global_companion_screen, 0},
+        {NXOsSetting::GameCompanionScreen, "system\\companion_screen", &osSettings.companion_screen, NXOsSetting::SystemCompanionScreen},
+        {NXOsSetting::CompanionScreenAvailable, nullptr, &osSettings.companion_screen_available, false},
     };
 
 void ApplyRangedInt(OsSetting & osSetting, int32_t value)

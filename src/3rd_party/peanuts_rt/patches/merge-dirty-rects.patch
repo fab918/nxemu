@@ -1,0 +1,76 @@
+--- a/include/core/mods/mod_redraw.cpp
++++ b/include/core/mods/mod_redraw.cpp
+@@ -2271,38 +2271,56 @@ void MergeDirtyRects(std::vector<std::array<s32, 4>>& rects, s32 canvas_w, s32 c
+         return a[0] < b[0] + b[2] + Gap && b[0] < a[0] + a[2] + Gap && a[1] < b[1] + b[3] + Gap &&
+                b[1] < a[1] + a[3] + Gap;
+     };
+-    for (;;) {
+-        bool merged = false;
+-        for (size_t i = 0; i < rects.size() && !merged; ++i) {
+-            for (size_t j = i + 1; j < rects.size(); ++j) {
+-                if (near(rects[i], rects[j])) {
+-                    rects[i] = bbox(rects[i], rects[j]);
+-                    rects.erase(rects.begin() + static_cast<std::ptrdiff_t>(j));
+-                    merged = true;
+-                    break;
+-                }
++    // rects[i] just grew. Merging always takes the first near pair in (i, j) order, and no pair
++    // before i was near: the next one is the first earlier rect near rects[i] if there is one,
++    // which then grows in turn, else a pair that starts at i. Returns where the scan goes on.
++    const auto settle = [&](size_t i) {
++        for (size_t k = 0; k < i;) {
++            if (near(rects[k], rects[i])) {
++                rects[k] = bbox(rects[k], rects[i]);
++                rects.erase(rects.begin() + static_cast<std::ptrdiff_t>(i));
++                i = k;
++                k = 0;
++            } else {
++                ++k;
+             }
+         }
+-        if (merged) {
+-            continue;
++        return i;
++    };
++    size_t i = 0;
++    for (;;) {
++        // The same merges as rescanning from the first pair after each one, without the rescans
++        while (i < rects.size()) {
++            size_t j = i + 1;
++            while (j < rects.size() && !near(rects[i], rects[j])) {
++                ++j;
++            }
++            if (j == rects.size()) {
++                ++i;
++                continue;
++            }
++            rects[i] = bbox(rects[i], rects[j]);
++            rects.erase(rects.begin() + static_cast<std::ptrdiff_t>(j));
++            i = settle(i);
+         }
+         if (rects.size() <= MaxRects) {
+             break;
+         }
+         size_t bi = 0, bj = 1;
+         s64 best = std::numeric_limits<s64>::max();
+-        for (size_t i = 0; i < rects.size(); ++i) {
+-            for (size_t j = i + 1; j < rects.size(); ++j) {
+-                const s64 grow = area(bbox(rects[i], rects[j])) - area(rects[i]) - area(rects[j]);
++        for (size_t a = 0; a < rects.size(); ++a) {
++            for (size_t b = a + 1; b < rects.size(); ++b) {
++                const s64 grow = area(bbox(rects[a], rects[b])) - area(rects[a]) - area(rects[b]);
+                 if (grow < best) {
+                     best = grow;
+-                    bi = i;
+-                    bj = j;
++                    bi = a;
++                    bj = b;
+                 }
+             }
+         }
+         rects[bi] = bbox(rects[bi], rects[bj]);
+         rects.erase(rects.begin() + static_cast<std::ptrdiff_t>(bj));
++        i = settle(bi);
+     }
+ }
+ 
