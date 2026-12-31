@@ -11,6 +11,12 @@ restart.png: icons/rotate-cw.svg
 pause.png: icons/pause.svg
 stop.png: icons/square.svg
 move-diagonal.png: icons/move-diagonal.svg
+save.png: icons/save.svg
+history.png: icons/history.svg
+power.png: icons/power.svg
+maximize.png: icons/maximize.svg
+gauge.png: icons/gauge.svg
+chevron-left.png, chevron-right.png: icons/chevron-down.svg (turned)
 
 ISC License
 

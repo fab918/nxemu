@@ -232,6 +232,7 @@ struct VideoInterfaceArea
     int32_t y;
     uint32_t width;
     uint32_t height;
+    bool gamePaused; // no new game frame comes: show the interface without waiting for one
 };
 
 typedef void (*HostActionCallback)(uint32_t slot, void * userData);

@@ -7,6 +7,14 @@
 typedef std::vector<std::string> Stringlist;
 typedef std::map<std::string, std::string> StringMap;
 
+enum class ControllerMenuButton : int32_t
+{
+    Plus,
+    Minus,
+    Home,
+    None,
+};
+
 struct UISettings
 {
     Stringlist recentFiles;
@@ -32,6 +40,7 @@ struct UISettings
     bool showCheatsButton;
     bool showCpuBackend;
     StringMap shortcuts;
+    int32_t controllerMenuButton; // a ControllerMenuButton: held in a game, it opens the menu
     Stringlist controllerInputDevices;
     bool showPerformance;
     bool performanceHistory;

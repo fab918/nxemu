@@ -5001,3 +5001,88 @@ msgstr "GPU · 帧已保存到 NxEmu Captures GPU (%1)"
 
 msgid "Cannot create the GPU capture directory in your home folder."
 msgstr "无法在您的主文件夹中创建 GPU 捕获文件夹。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Controller menu"
+msgstr "手柄菜单"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Hold this button in a game to save, load or quit."
+msgstr "在游戏中按住此按钮可保存、读取或退出。"
+
+#: src/nxemu/ui/assets/main_window.rml
+msgid "Menu"
+msgstr "菜单"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "Menu (+)"
+msgstr "菜单 (+)"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "The + of the console: Menu on an Xbox controller, Options on a PlayStation one."
+msgstr "主机的 + 按钮：Xbox 手柄上为菜单，PlayStation 手柄上为 Options。"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "View (-)"
+msgstr "视图 (-)"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "The - of the console: View on an Xbox controller, Share or Create on a PlayStation one."
+msgstr "主机的 - 按钮：Xbox 手柄上为视图，PlayStation 手柄上为 Share 或 Create。"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "The logo button. The computer may use it too."
+msgstr "带徽标的按钮。电脑也可能会使用它。"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "Only the shortcut opens the menu."
+msgstr "只能用快捷键打开菜单。"
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Open the game menu"
+msgstr "打开游戏菜单"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Hold to open the menu"
+msgstr "按住以打开菜单"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Resume"
+msgstr "继续游戏"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Save state"
+msgstr "保存状态"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Speed"
+msgstr "速度"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Volume"
+msgstr "音量"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Muted"
+msgstr "已静音"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Restart the game"
+msgstr "重新启动游戏"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Quit the game"
+msgstr "退出游戏"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Exit NXEmu"
+msgstr "退出 NXEmu"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Press %1 for the menu or %2 to leave fullscreen"
+msgstr "按 %1 打开菜单，按 %2 退出全屏"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Picture"
+msgstr "画面"

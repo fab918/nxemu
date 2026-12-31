@@ -18,6 +18,7 @@ public:
     void ShowPage(SettingsPage page);
     void RefreshLanguage();
     bool HandleKey(const SDL_KeyboardEvent & event);
+    bool AsksShortcut() const { return IsVisible() && m_hotkeyAsked >= 0; }
     bool HandleGamepad(const SDL_Event & event, const Hotkeys::GamepadShortcut & chord);
 
 private:

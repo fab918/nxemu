@@ -286,6 +286,16 @@ Choices OverlayLengths()
     return choices;
 }
 
+Choices MenuButtons()
+{
+    return {
+        Numbered(Tr("Menu (+)"), static_cast<int>(ControllerMenuButton::Plus), Tr("The + of the console: Menu on an Xbox controller, Options on a PlayStation one.")),
+        Numbered(Tr("View (-)"), static_cast<int>(ControllerMenuButton::Minus), Tr("The - of the console: View on an Xbox controller, Share or Create on a PlayStation one.")),
+        Numbered(Tr("Home"), static_cast<int>(ControllerMenuButton::Home), Tr("The logo button. The computer may use it too.")),
+        Numbered(Tr("None"), static_cast<int>(ControllerMenuButton::None), Tr("Only the shortcut opens the menu.")),
+    };
+}
+
 constexpr List kLists[] = {
     {"accuracy", NXCoreSetting::SystemGpuAccuracy, true, Accuracies, false, true},
     {"debug-accuracy", NXCoreSetting::SystemGpuAccuracy, true, Accuracies, false, true},
@@ -313,6 +323,7 @@ constexpr List kLists[] = {
     {"applet-login-share", NXOsSetting::LoginShareAppletMode, false, AppletModes},
     {"applet-wifi-web-auth", NXOsSetting::WifiWebAuthAppletMode, false, AppletModes},
     {"applet-my-page", NXOsSetting::MyPageAppletMode, false, AppletModes},
+    {"controller-menu", NXUISetting::ControllerMenuButton, true, MenuButtons, true},
     {"perf-style", NXUISetting::PerformanceStyle, true, OverlayStyles, true},
     {"perf-size", NXUISetting::PerformanceSize, true, OverlaySizes, true},
     {"perf-rate", NXUISetting::PerformanceRate, true, OverlayRates, true},

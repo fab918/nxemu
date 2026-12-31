@@ -54,6 +54,11 @@
     </div>
     <div id="main-contents">
       <div id="rom-browser-panel" class="panel">
+        <div id="pad-library-legend">
+          <img src="images/osk/button-a.png" /><span>Play</span>
+          <img src="images/osk/button-x.png" /><span>Options</span>
+          <img src="images/osk/button-plus.png" /><span>Menu</span>
+        </div>
         <div class="games-toolbar">
           <h1>Library</h1>
           <div id="games-count" />
@@ -179,6 +184,14 @@
       </div>
       <div id="performance" />
       <div id="gpu-capture" translate="no" />
+      <div id="pad-hold">
+        <div class="pad-hold-pill">
+          <div id="pad-hold-button" translate="no" />
+          <div id="pad-hold-text" />
+          <div class="pad-hold-track"><div id="pad-hold-fill" /></div>
+        </div>
+      </div>
+      <div id="pad-menu" />
       <div id="mii-layer" />
       <div id="msg-layer" />
       <div id="swkbd-layer" />

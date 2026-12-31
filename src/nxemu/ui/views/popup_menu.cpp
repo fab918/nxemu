@@ -85,6 +85,7 @@ PopupMenu::PopupMenu(Rml::Element * anchor, std::function<void(int)> onAction, s
         const Rml::Vector2f position(event.GetParameter<float>("mouse_x", 0),
                                     event.GetParameter<float>("mouse_y", 0));
         const auto previous = std::exchange(m_previousPointer, position);
+        Focus(nullptr);
         auto* item = RowInPanel(event.GetTargetElement());
         if (!item || !m_anchor->Contains(item)) return;
         auto* parent = item->GetParentNode();
@@ -200,6 +201,7 @@ void PopupMenu::Update(const std::vector<MenuItem> & items)
         panel = row->GetLastChild()->GetFirstChild();
     }
     m_previousPointer.reset();
+    m_focused = nullptr;
     m_anchor->RemoveProperty(Rml::PropertyId::Width);
     m_anchor->SetInnerRML(MenuPopupRml(items));
     m_anchor->GetOwnerDocument()->UpdateDocument();
@@ -260,6 +262,7 @@ void PopupMenu::Close()
         return;
     }
     m_previousPointer.reset();
+    m_focused = nullptr;
     m_open = false;
     if (m_origin != nullptr)
     {
@@ -267,4 +270,86 @@ void PopupMenu::Close()
         m_origin = nullptr;
     }
     m_anchor->SetClass("open", false);
+}
+
+void PopupMenu::Focus(Rml::Element * row)
+{
+    if (m_focused != nullptr)
+    {
+        m_focused->SetClass("focused", false);
+    }
+    m_focused = row;
+    if (m_focused != nullptr)
+    {
+        m_focused->SetClass("focused", true);
+    }
+}
+
+// Focuses the next row that can be chosen, from the one at the given place in the panel.
+void PopupMenu::MoveFocus(Rml::Element * panel, int from, int step)
+{
+    const int count = panel != nullptr ? panel->GetNumChildren() : 0;
+    for (int tried = 1; tried <= count; ++tried)
+    {
+        Rml::Element * row = panel->GetChild(((from + step * tried) % count + count) % count);
+        if (row->IsClassSet("menu-item") && !row->IsClassSet("disabled") && (row->IsClassSet("has-submenu") || row->HasAttribute("data-action")))
+        {
+            Focus(row);
+            return;
+        }
+    }
+}
+
+void PopupMenu::FocusFirst()
+{
+    if (m_open)
+    {
+        MoveFocus(m_anchor->GetFirstChild(), -1, 1);
+    }
+}
+
+void PopupMenu::Press(AppletButton button)
+{
+    if (!m_open)
+    {
+        return;
+    }
+    if (button == AppletButton::B && (m_focused == nullptr || m_focused->GetParentNode() == m_anchor->GetFirstChild()))
+    {
+        Close();
+        return;
+    }
+    if (m_focused == nullptr)
+    {
+        FocusFirst();
+        return;
+    }
+    Rml::Element * panel = m_focused->GetParentNode();
+    Rml::Element * parentRow = panel->GetParentNode()->GetParentNode();
+    const bool inSubmenu = panel != m_anchor->GetFirstChild();
+    const bool leaves = button == AppletButton::B || button == AppletButton::Left;
+    const bool enters = button == AppletButton::A || button == AppletButton::Right;
+    if (button == AppletButton::Up || button == AppletButton::Down)
+    {
+        int place = 0;
+        while (panel->GetChild(place) != m_focused)
+        {
+            place++;
+        }
+        MoveFocus(panel, place, button == AppletButton::Down ? 1 : -1);
+    }
+    else if (leaves && inSubmenu)
+    {
+        parentRow->SetClass("submenu-open", false);
+        Focus(parentRow);
+    }
+    else if (enters && m_focused->IsClassSet("has-submenu"))
+    {
+        OpenSubmenu(m_focused);
+        MoveFocus(m_focused->GetLastChild()->GetFirstChild(), -1, 1);
+    }
+    else if (button == AppletButton::A)
+    {
+        m_focused->Click();
+    }
 }

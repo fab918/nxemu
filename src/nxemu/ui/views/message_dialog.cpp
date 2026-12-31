@@ -44,3 +44,25 @@ void MessageDialog::OnCommand(const std::string & command)
     if (command == "accept") m_response = NotificationResponse::Yes;
     Close();
 }
+
+void MessageDialog::Press(AppletButton button)
+{
+    if (!IsVisible())
+    {
+        return;
+    }
+    Rml::Element * accept = Document()->GetElementById("message-accept");
+    switch (button)
+    {
+    case AppletButton::Left:
+    case AppletButton::Right:
+        if (m_question)
+        {
+            (accept->IsPseudoClassSet("focus") ? Document()->GetElementById("message-cancel") : accept)->Focus();
+        }
+        break;
+    case AppletButton::A: m_enter = true; break;
+    case AppletButton::B: Close(); break;
+    default: break;
+    }
+}

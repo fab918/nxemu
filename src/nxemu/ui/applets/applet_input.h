@@ -1,4 +1,5 @@
 #pragma once
+#include "button_presses.h"
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -13,53 +14,34 @@ namespace Rml
 class Element;
 } // namespace Rml
 
-// Buttons the applets react to, read from the emulated controller so they follow the player's mapping. Directions
-// repeat while held.
-enum class AppletButton
-{
-    A,
-    B,
-    X,
-    Y,
-    L,
-    R,
-    ZL,
-    ZR,
-    Plus,
-    Minus,
-    LStick,
-    RStick,
-    Left,
-    Up,
-    Right,
-    Down,
-    Count,
-};
-
+// Reads the buttons the applets react to from the emulated controller, so that they follow the player's mapping.
 class AppletInput final
 {
 public:
+    AppletInput();
     // The first poll after a reset ignores buttons still held, such as the one that opened the applet.
-    void Reset();
+    void Reset() { m_presses.Reset(); }
     std::vector<AppletButton> Poll(ISystemModules & modules);
     // The last controller pressed, else the first connected one.
     NpadIdType ActiveController() const { return m_active; }
     NpadStyleIndex ActiveStyle() const { return m_activeStyle; }
-    bool Held(AppletButton button) const { return m_held[static_cast<size_t>(button)]; }
+    bool Held(AppletButton button) const { return m_presses.Held(button); }
     // The buttons down right now on every connected controller.
-    std::array<bool, static_cast<size_t>(AppletButton::Count)> ReadButtons(ISystemModules & modules);
+    AppletButtons ReadButtons(ISystemModules & modules);
 
 private:
-
-    std::array<bool, static_cast<size_t>(AppletButton::Count)> m_held{};
-    std::array<uint64_t, static_cast<size_t>(AppletButton::Count)> m_repeatAt{};
-    bool m_primed = false;
+    ButtonPresses m_presses;
     NpadIdType m_active = NpadIdType::Player1;
     NpadStyleIndex m_activeStyle = NpadStyleIndex::Fullkey;
 };
 
 // The input module mapping of a player or the handheld controller.
 IInputMapping & AppletMapping(ISystemModules & modules, NpadIdType id);
+// The control of a mapping that an applet button is.
+NativeButtonValues AppletNativeButton(AppletButton button);
+// The buttons down on a mapping, the sticks being directions. Only those of the masks are read: a bit per AppletButton
+// and per stick.
+AppletButtons MappedButtons(const IInputMapping & mapping, uint32_t buttons = ~0u, uint32_t sticks = ~0u);
 // Legend icon of the controller in use, with its player lights.
 std::string AppletControllerRml(NpadIdType id, NpadStyleIndex style);
 // Button badge: a, b, x, y, l, r or plus.

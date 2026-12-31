@@ -106,7 +106,7 @@ bool SDLCALL DrawWhileResizing(void * userdata, SDL_Event * event)
     resize.mainWindow.HandleEvent(*event);
     resize.mainWindow.Update();
     resize.window.PaceFrame();
-    resize.window.Render(resize.mainWindow.GameArea());
+    resize.window.Render(resize.mainWindow.GameArea(), resize.mainWindow.GamePaused());
     resize.busy = false;
     return true;
 }
@@ -388,6 +388,7 @@ int Run(UiNotification & notification, const CliOptions & options, StartupGuard 
                 }
                 window.HandleEvent(event);
             }
+            mainWindow.PressMessage(dialog);
             dialog.Update();
             window.SyncNativeState();
             window.Context()->Update();
@@ -396,7 +397,7 @@ int Run(UiNotification & notification, const CliOptions & options, StartupGuard 
                 dialogWindow->Update();
             }
             window.PaceFrame();
-            if (!window.Render(mainWindow.GameArea()) && !question)
+            if (!window.Render(mainWindow.GameArea(), mainWindow.GamePaused()) && !question)
             {
                 // The dialog cannot be seen, such as after the GPU stopped responding.
                 SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title.c_str(), text.c_str(), window.Handle());
@@ -452,7 +453,7 @@ int Run(UiNotification & notification, const CliOptions & options, StartupGuard 
         }
         if (now - lastChange < kStillAfterMs || now - lastRender >= kStillFrameMs || KeepGraphicsBusy(window, session))
         {
-            const bool shown = window.Render(mainWindow.GameArea());
+            const bool shown = window.Render(mainWindow.GameArea(), mainWindow.GamePaused());
             const bool firstRender = lastRender == 0;
             lastRender = SDL_GetTicks();
             if (firstRender)

@@ -349,6 +349,7 @@ const MainWindow::HotkeyAction MainWindow::kHotkeyActions[] = {
     {HotkeyId::SpeedLimit, Action::ToggleSpeedLimit},
     {HotkeyId::QuickSave, Action::QuickSave},
     {HotkeyId::QuickLoad, Action::QuickLoad},
+    {HotkeyId::GameMenu, Action::GameMenu},
 };
 
 MainWindow::MainWindow(UiWindow & window, EmulatorSession & session, GameLibrary & library, std::filesystem::path assetDir) :
@@ -386,6 +387,7 @@ bool MainWindow::Create()
         m_document->GetElementById("menu-bar"), [this](int id) { Post(static_cast<Action>(id)); }, [this](int id, int value) { SetMenuRange(id, value); });
     m_gameMenu = std::make_unique<PopupMenu>(
         m_document->GetElementById("popup-menu"), [this](int id) { Post(static_cast<Action>(id)); }, [this](int id, int value) { SetMenuRange(id, value); });
+    m_padMenu = CreatePadMenu();
     m_shaderProfileDialog=std::make_unique<ShaderProfileDialog>(m_window,m_assetDir);
     m_shaderImportDialog = std::make_unique<ShaderImportDialog>(m_window, m_session, m_assetDir);
     m_loadingScreen = std::make_unique<LoadingScreen>(m_document->GetElementById("loading-panel"), m_window.Renderer());
@@ -443,7 +445,10 @@ bool MainWindow::Create()
     m_generalDialog = std::make_unique<GeneralDialog>(m_window, m_session, m_settingsContext, m_assetDir, GeneralDialog::Host{[this] { UpdateStatusWidgets(); }, openPage});
     m_advancedDialog = std::make_unique<AdvancedDialog>(m_window, m_session, m_settingsContext, m_assetDir, openPage);
     m_controllerDialog = std::make_unique<ControllerDialog>(m_window, m_session, m_assetDir);
-    m_controllerDialog->SetMappingChanged([this] { m_softwareKeyboard->MappingChanged(); });
+    m_controllerDialog->SetMappingChanged([this] {
+        m_softwareKeyboard->MappingChanged();
+        m_padReader.MappingChanged();
+    });
     m_directoriesDialog = std::make_unique<DirectoriesDialog>(m_window, m_library, m_assetDir,
                                                         DirectoriesDialog::Host{
                                                             [this] { return !m_session.IsRunning() && m_pendingGame.empty(); },
@@ -520,7 +525,7 @@ void MainWindow::HandleEvent(const SDL_Event & event)
     {
         return;
     }
-    if (event.type == SDL_EVENT_JOYSTICK_BUTTON_DOWN && chord.buttons != 0 && !DialogOpen() && m_session.IsRunning() &&
+    if (event.type == SDL_EVENT_JOYSTICK_BUTTON_DOWN && chord.buttons != 0 && !DialogOpen() && !m_padMenu->IsOpen() && m_session.IsRunning() &&
         (SDL_GetWindowFlags(m_window.Handle()) & SDL_WINDOW_INPUT_FOCUS) != 0)
     {
         for (const HotkeyAction & hotkey : kHotkeyActions)
@@ -535,6 +540,10 @@ void MainWindow::HandleEvent(const SDL_Event & event)
     if (event.type == SDL_EVENT_MOUSE_MOTION || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_WHEEL)
     {
         m_mouseMovedAt = SDL_GetTicks();
+        if (event.type != SDL_EVENT_MOUSE_MOTION || event.motion.xrel != 0.0f || event.motion.yrel != 0.0f)
+        {
+            m_padMode = false;
+        }
         UpdateMouseCursor();
     }
     if (event.type == SDL_EVENT_DROP_FILE)
@@ -562,6 +571,10 @@ void MainWindow::HandleEvent(const SDL_Event & event)
     {
         return;
     }
+    if (event.type == SDL_EVENT_KEY_DOWN && !DialogOpen() && HandlePadMenuKey(event.key))
+    {
+        return;
+    }
     if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE &&
         (m_menuBar->IsOpen() || m_gameMenu->IsOpen()))
     {
@@ -579,7 +592,7 @@ void MainWindow::HandleEvent(const SDL_Event & event)
             {
                 continue;
             }
-            if (hotkey.action == Action::ExitFullscreen && !m_window.IsFullscreen())
+            if ((hotkey.action == Action::ExitFullscreen && !m_window.IsFullscreen()) || (hotkey.action == Action::GameMenu && !GamePlays()))
             {
                 continue;
             }
@@ -822,6 +835,7 @@ void MainWindow::Update()
     {
         SaveIconSize();
     }
+    UpdatePad();
     SyncPhase();
     m_playTime.SetPlaying(m_phase == EmulatorSession::Phase::Running ? m_playingProgram : 0);
     UpdateShaderProgress();
@@ -902,7 +916,7 @@ void MainWindow::Update()
 
 bool MainWindow::Still() const
 {
-    return !m_shaderProfileDialog->Busy() && !m_shaderImportDialog->Busy() && m_phase != EmulatorSession::Phase::Loading && m_pendingGame.empty() && !m_firmwareDialog->Installing() && !m_controllerDialog->Listening() && !m_profilesDialog->Busy() &&
+    return !m_padPresses.AnyHeld() && !m_shaderProfileDialog->Busy() && !m_shaderImportDialog->Busy() && m_phase != EmulatorSession::Phase::Loading && m_pendingGame.empty() && !m_firmwareDialog->Installing() && !m_controllerDialog->Listening() && !m_profilesDialog->Busy() &&
            m_window.Context()->GetNextUpdateDelay() > 0 && (m_window.DialogWindow() == nullptr || m_window.DialogWindow()->Still());
 }
 
@@ -914,6 +928,11 @@ bool MainWindow::DialogOpen() const
 
 void MainWindow::OnModulesReleasing()
 {
+    if (m_padMenu != nullptr)
+    {
+        ClosePadMenu(false);
+    }
+    m_padReader.MappingChanged();
     if(m_shaderProfileDialog)m_shaderProfileDialog->CancelAndWait();
     if (m_library.Scanning())
     {
@@ -996,6 +1015,11 @@ void MainWindow::OnStateWorkFinished(EmulatorSession::StateWork work, const std:
 {
     const bool saved = work == EmulatorSession::StateWork::Saving;
     m_menuDirty = true;
+    if (m_padResumeAfterWork)
+    {
+        m_padResumeAfterWork = false;
+        m_padResumeDue = true;
+    }
     if (!error.empty())
     {
         ShowGameMessage({});
@@ -1054,13 +1078,21 @@ void MainWindow::LoadState(size_t index)
         ShowGameMessage(Tr("No saved states for this game"), kGameMessageMs);
         return;
     }
-    const SaveStates::Entry state = m_states[index];
-    const std::string question = Tr("Load the state of %1?\n\nWhat you did in the game since then will be lost.", {PlayTime::Date(state.time)});
-    if (g_notify->Query(question.c_str(), Tr("Load state").c_str()) == NotificationResponse::Yes)
+    if (g_notify->Query(LoadQuestion(m_states[index]).c_str(), Tr("Load state").c_str()) == NotificationResponse::Yes)
     {
-        ShowGameMessage(Tr("Loading the state..."));
-        m_session.LoadState(state.path);
+        StartLoadingState(index);
     }
+}
+
+std::string MainWindow::LoadQuestion(const SaveStates::Entry & state)
+{
+    return Tr("Load the state of %1?\n\nWhat you did in the game since then will be lost.", {PlayTime::Date(state.time)});
+}
+
+void MainWindow::StartLoadingState(size_t index)
+{
+    ShowGameMessage(Tr("Loading the state..."));
+    m_session.LoadState(m_states[index].path);
 }
 
 void MainWindow::ShowGameMessage(const std::string & text, uint64_t forMs)
@@ -1231,6 +1263,7 @@ void MainWindow::Run(Action action)
     case Action::PauseOrContinue: m_session.TogglePause(); break;
     case Action::Stop: StopGame(); break;
     case Action::QuickSave: QuickSave(); break;
+    case Action::GameMenu: TogglePadMenu(); break;
     case Action::QuickLoad: LoadState(0); break;
     case Action::OpenStatesDirectory:
         if (m_session.IsValid() && m_session.IsRunning())
@@ -1241,11 +1274,9 @@ void MainWindow::Run(Action action)
     case Action::Restart:
         if (m_session.IsValid() && m_session.IsRunning())
         {
-            const std::string path = SettingsStore::GetInstance().GetString(NXCoreSetting::GameFile);
-            if (!path.empty() && ConfirmStop(Tr("Restart")))
+            if (*SettingsStore::GetInstance().GetString(NXCoreSetting::GameFile) != '\0' && ConfirmStop(Tr("Restart")))
             {
-                m_session.Stop();
-                OpenGame(path);
+                RestartGame();
             }
         }
         break;
@@ -1889,6 +1920,7 @@ void MainWindow::RebuildMenu()
     const bool canUseStates = CanUseStates();
     MenuItem states = StateMenu(canUseStates);
     emulation.push_back(MenuItem::Separator());
+    emulation.push_back(action(Action::GameMenu, Tr("Open the game menu"), playing));
     emulation.push_back(action(Action::QuickSave, Tr("Quick save"), canUseStates));
     emulation.push_back(action(Action::QuickLoad, Tr("Quick load"), canUseStates && !m_states.empty()));
     emulation.push_back(std::move(states));
@@ -2545,9 +2577,7 @@ void MainWindow::UpdateStatusWidgets()
             icon->SetAttribute("src", image);
         }
     }
-    const auto selected = static_cast<ScalingFilter>(settings.GetInt(NXVideoSetting::GameScalingFilter));
-    SetText("scaling-filter-text", selected == ScalingFilter::AutoPerformance ? Tr("Performance") :
-        selected == ScalingFilter::AutoQuality ? Tr("Balanced") : Tr("Custom"));
+    SetText("scaling-filter-text", PictureFilterLabel());
     {
         const auto accuracy = static_cast<int32_t>(EffectiveGpuAccuracy(true));
         const auto choice = std::find_if(std::begin(kAccuracyChoices), std::end(kAccuracyChoices),
@@ -3622,6 +3652,7 @@ void MainWindow::UpdateMouseCursor()
         const bool over = px >= m_gameArea.x && py >= m_gameArea.y && px < m_gameArea.x + m_gameArea.width && py < m_gameArea.y + m_gameArea.height;
         hide = over && (SDL_GetWindowFlags(m_window.Handle()) & SDL_WINDOW_MOUSE_FOCUS) != 0;
     }
+    hide = hide || (m_padMode && !DialogOpen() && (SDL_GetWindowFlags(m_window.Handle()) & SDL_WINDOW_MOUSE_FOCUS) != 0);
     if (hide != m_mouseHidden)
     {
         m_mouseHidden = hide;
@@ -3650,8 +3681,11 @@ void MainWindow::SyncWindowState()
     {
         m_hintDue = false;
         m_hintUntil = SDL_GetTicks() + kGameHintMs;
-        SetText("game-hint-text", fullscreen ? Tr("Press %1 or %2 to leave fullscreen", {Hotkeys::Get(HotkeyId::ExitFullscreen).Label(), Hotkeys::Get(HotkeyId::Fullscreen).Label()})
-                                             : Tr("Press %1 to show the interface", {Hotkeys::Get(HotkeyId::HideUi).Label()}));
+        const Shortcut leave = Hotkeys::Get(HotkeyId::ExitFullscreen);
+        const std::string toggle = Hotkeys::Get(HotkeyId::Fullscreen).Label();
+        SetText("game-hint-text", !fullscreen                 ? Tr("Press %1 to show the interface", {Hotkeys::Get(HotkeyId::HideUi).Label()})
+                                  : leave.key == SDLK_UNKNOWN ? Tr("Press %1 for the menu or %2 to leave fullscreen", {Hotkeys::Get(HotkeyId::GameMenu).Label(), toggle})
+                                                              : Tr("Press %1 or %2 to leave fullscreen", {leave.Label(), toggle}));
     }
     if (m_hintUntil != 0 && SDL_GetTicks() >= m_hintUntil)
     {
@@ -3676,6 +3710,11 @@ void MainWindow::SyncWindowState()
         m_document->SetProperty(Rml::PropertyId::PaddingBottom, Rml::Property(static_cast<float>(m_hiddenFrame), Rml::Unit::PX));
         m_document->SetProperty(Rml::PropertyId::PaddingLeft, Rml::Property(static_cast<float>(m_hiddenFrame), Rml::Unit::PX));
     }
+}
+
+bool MainWindow::GamePaused() const
+{
+    return m_session.IsPaused();
 }
 
 const PixelRect * MainWindow::GameArea() const
@@ -3849,14 +3888,74 @@ void MainWindow::StopGame()
     }
 }
 
+bool MainWindow::AsksBeforeStopping() const
+{
+    return !m_launchOptions.noConfirmStop && uiSettings.confirmBeforeStopping;
+}
+
+std::string MainWindow::StopQuestion()
+{
+    return m_session.Modules().OperatingSystem().GetExitLocked()
+               ? Tr("The currently running application has requested NXEmu to not exit.\n\nWould you like to bypass this and stop emulation anyway?")
+               : Tr("Are you sure you want to stop the emulation?\n\nAny unsaved progress will be lost.");
+}
+
 bool MainWindow::ConfirmStop(const std::string & title)
 {
-    if (m_launchOptions.noConfirmStop || !uiSettings.confirmBeforeStopping)
-    {
-        return true;
-    }
-    const std::string message = m_session.Modules().OperatingSystem().GetExitLocked()
-                                    ? Tr("The currently running application has requested NXEmu to not exit.\n\nWould you like to bypass this and stop emulation anyway?")
-                                    : Tr("Are you sure you want to stop the emulation?\n\nAny unsaved progress will be lost.");
-    return g_notify->Query(message.c_str(), title.c_str()) == NotificationResponse::Yes;
+    return !AsksBeforeStopping() || g_notify->Query(StopQuestion().c_str(), title.c_str()) == NotificationResponse::Yes;
+}
+
+void MainWindow::RestartGame()
+{
+    const std::string path = SettingsStore::GetInstance().GetString(NXCoreSetting::GameFile);
+    m_session.Stop();
+    OpenGame(path);
+}
+
+bool MainWindow::GameDocked()
+{
+    return IsDocked();
+}
+
+std::string MainWindow::SpeedLabel()
+{
+    static constexpr const char * kLabels[] = {TrMark("Limited"), TrMark("Unlocked"), TrMark("Unlocked, no VSync")};
+    return Tr(kLabels[static_cast<int>(CurrentSpeedMode())]);
+}
+
+void MainWindow::StepSpeed(int step)
+{
+    static constexpr Action kModes[] = {Action::SpeedLimited, Action::SpeedUnlocked, Action::SpeedUncapped};
+    constexpr int kCount = static_cast<int>(std::size(kModes));
+    Run(kModes[(static_cast<int>(CurrentSpeedMode()) + step + kCount) % kCount]);
+}
+
+std::string MainWindow::PictureFilterLabel()
+{
+    const auto selected = static_cast<ScalingFilter>(RunningGameSettings().GetInt(NXVideoSetting::GameScalingFilter));
+    return selected == ScalingFilter::AutoPerformance ? Tr("Performance") : selected == ScalingFilter::AutoQuality ? Tr("Balanced") : Tr("Custom");
+}
+
+// The choices of the status bar: the two automatic ones, then what the player set up.
+void MainWindow::StepPictureFilter(int step)
+{
+    static constexpr Action kChoices[] = {static_cast<Action>(static_cast<int>(Action::ScalingFilterFirst) + static_cast<int>(ScalingFilter::AutoPerformance)),
+                                          static_cast<Action>(static_cast<int>(Action::ScalingFilterFirst) + static_cast<int>(ScalingFilter::AutoQuality)),
+                                          Action::SelectCustomPresentation};
+    constexpr int kCount = static_cast<int>(std::size(kChoices));
+    const auto selected = static_cast<ScalingFilter>(RunningGameSettings().GetInt(NXVideoSetting::GameScalingFilter));
+    const int now = selected == ScalingFilter::AutoPerformance ? 0 : selected == ScalingFilter::AutoQuality ? 1 : 2;
+    Run(kChoices[(now + step + kCount) % kCount]);
+}
+
+std::string MainWindow::GameSortLabel()
+{
+    return Tr(kGameSorts[GameSort()]);
+}
+
+void MainWindow::StepGameSort(int step)
+{
+    constexpr int kCount = static_cast<int>(std::size(kOfferedSorts));
+    const int place = static_cast<int>(std::find(std::begin(kOfferedSorts), std::end(kOfferedSorts), GameSort()) - std::begin(kOfferedSorts));
+    Run(static_cast<Action>(static_cast<int>(Action::GameSortFirst) + kOfferedSorts[(place + step + kCount) % kCount]));
 }

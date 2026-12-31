@@ -76,7 +76,7 @@ Shortcut Hotkeys::Default(HotkeyId id)
     case HotkeyId::Controllers: return {SDLK_C, true};
     case HotkeyId::Exit: return {SDLK_Q, true};
     case HotkeyId::Fullscreen: return CommandKeyboard() ? Shortcut{SDLK_F, true, false, true} : Shortcut{SDLK_F11};
-    case HotkeyId::ExitFullscreen: return {SDLK_ESCAPE};
+    case HotkeyId::ExitFullscreen: return {}; // Escape opens the game menu, which leaves fullscreen too
     case HotkeyId::HideUi: return {SDLK_F4};
     case HotkeyId::Performance: return {SDLK_F3};
     case HotkeyId::PauseOrContinue: return {SDLK_F2};
@@ -85,6 +85,7 @@ Shortcut Hotkeys::Default(HotkeyId id)
     case HotkeyId::SpeedLimit: return {SDLK_U, true};
     case HotkeyId::QuickSave: return {SDLK_F6};
     case HotkeyId::QuickLoad: return {SDLK_F9};
+    case HotkeyId::GameMenu: return {SDLK_ESCAPE};
     }
     return {};
 }

@@ -11,6 +11,7 @@
 #include "hotkeys.h"
 #include "loading_screen.h"
 #include "menu_bar.h"
+#include "pad_menu.h"
 #include "popup_menu.h"
 #include "profiles_dialog.h"
 #include "settings_context.h"
@@ -32,6 +33,8 @@
 #include <nxemu/ui/emulation/emulator_session.h>
 #include <nxemu/ui/host/shell.h>
 #include <nxemu/ui/host/ui_window.h>
+#include <nxemu/ui/input/pad_logic.h>
+#include <nxemu/ui/input/pad_reader.h>
 #include <nxemu/ui/library/game_library.h>
 #include <nxemu/ui/library/game_directory_watcher.h>
 #include <nxemu/ui/host/discord_presence.h>
@@ -39,6 +42,7 @@
 #include <nxemu/ui/library/save_states.h>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace Rml
@@ -46,6 +50,8 @@ namespace Rml
 class Element;
 class ElementDocument;
 } // namespace Rml
+
+class MessageDialog;
 
 class MainWindow final : private EmulatorSession::Listener
 {
@@ -73,8 +79,11 @@ public:
 
     void HandleEvent(const SDL_Event & event);
     void Update();
+    // The controller answers a message while it is shown, when Update is not called.
+    void PressMessage(MessageDialog & dialog);
     bool Still() const;
     const PixelRect * GameArea() const;
+    bool GamePaused() const;
 
 private:
     MainWindow(const MainWindow &) = delete;
@@ -161,6 +170,7 @@ private:
         QuickSave,
         QuickLoad,
         OpenStatesDirectory,
+        GameMenu,
         SaveBackupFirst = 840,      // one per copy of the saves of the menu's game, to restore it
         AntiAliasingFirst = 860,    // one per AntiAliasing value
         ProfileFirst = 880,         // one per profile, to play as it
@@ -228,6 +238,8 @@ private:
     bool CanUseStates() const; // Not while one is saved or loaded
     void QuickSave();
     void LoadState(size_t index);
+    void StartLoadingState(size_t index);
+    static std::string LoadQuestion(const SaveStates::Entry & state);
     void ShowGameMessage(const std::string & text, uint64_t forMs = 0);
     void ShowGameMenu(Rml::Element * origin);
     void SetMenuRange(int id, int value);
@@ -297,7 +309,59 @@ private:
     void UpdateMouseCursor();
     void SetText(const char * id, const std::string & text);
 
+    bool AsksBeforeStopping() const;
+    std::string StopQuestion();
     bool ConfirmStop(const std::string & title);
+    void RestartGame();
+    static bool GameDocked();
+    static std::string SpeedLabel();
+    void StepSpeed(int step);
+    static std::string PictureFilterLabel();
+    void StepPictureFilter(int step);
+    static std::string GameSortLabel();
+    void StepGameSort(int step);
+
+    // main_window_pad.cpp: what a controller does.
+    enum class PadPage
+    {
+        Game,
+        States,
+        Picture,
+        Cheats,
+        ConfirmLoad,
+        ConfirmRestart,
+        ConfirmStop,
+        ConfirmExit,
+        Library,
+    };
+    struct PadCheat
+    {
+        uint32_t id = 0;
+        std::string name;
+        bool enabled = false;
+    };
+    std::unique_ptr<PadMenu> CreatePadMenu();
+    std::vector<AppletButton> ReadPad();
+    void UpdatePad();
+    void PressPad(AppletButton button, bool plays);
+    void PressLibrary(AppletButton button);
+    void UpdateMenuHold(bool plays);
+    bool HandlePadMenuKey(const SDL_KeyboardEvent & event);
+    bool GamePlays() const;
+    bool AppletShown() const;
+    void TogglePadMenu();
+    void OpenPadMenu();
+    void SetPadHeader();
+    void PreparePadMenu(bool plays);
+    void ClosePadMenu(bool resume);
+    void PushPadPage(PadPage page);
+    void PopPadPage();
+    void ReadPadCheats();
+    PadMenu::Page BuildPadPage(PadPage kind);
+    void RunPadChoice(int id, int step);
+    void LeaveFromPad(PadPage question);
+    void ResumeAfterWork();
+    void ShowGame(size_t position);
 
     UiWindow & m_window;
     EmulatorSession & m_session;
@@ -307,6 +371,7 @@ private:
     Rml::ElementDocument * m_document = nullptr;
     std::unique_ptr<MenuBar> m_menuBar;
     std::unique_ptr<PopupMenu> m_gameMenu;
+    std::unique_ptr<PadMenu> m_padMenu;
     std::unique_ptr<LoadingScreen> m_loadingScreen;
     std::unique_ptr<Tooltip> m_tooltip;
     std::unique_ptr<Tooltip> m_dialogTooltip;
@@ -413,6 +478,24 @@ private:
         Fullscreen,
     };
     Hidden m_hiddenBy = Hidden::Nothing;
+    PadReader m_padReader;
+    ButtonPresses m_padPresses{&IsDirection};
+    AppletButtons m_padDown{};
+    MenuHold m_menuHold;
+    std::vector<PadPage> m_padPages;                 // of the open menu, the one shown last
+    std::vector<std::pair<int, int>> m_padChoices;   // lines chosen or changed since the last update
+    std::vector<PadCheat> m_padCheats;               // of the page shown last
+    size_t m_padState = 0;                           // the state asked about
+    uint64_t m_padHintUntil = 0;
+    int m_padHintsShown = 0;
+    int m_padPrepared = 0;             // frames of the running game the menu was drawn in unseen
+    bool m_padMode = false;            // the controller was used last, not the mouse
+    bool m_padOverGame = false;        // the open menu is that of the game
+    bool m_padPausedGame = false;      // the menu paused the game, so it lets it go on
+    bool m_padResumeDue = false;       // once the buttons are released
+    bool m_padResumeAfterWork = false; // once the state is saved or loaded
+    bool m_padFullscreen = false;
+    bool m_padFocusMenu = false;
     bool m_hintDue = false;
     uint64_t m_hintUntil = 0;
     uint64_t m_versionCopiedUntil = 0;

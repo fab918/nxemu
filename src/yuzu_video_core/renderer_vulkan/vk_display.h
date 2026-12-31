@@ -34,6 +34,7 @@ struct DisplayArea {
     int32_t y{};
     uint32_t width{};
     uint32_t height{};
+    bool paused{}; // the game sends no new frame
 };
 
 /// The Vulkan device and the window it presents to.

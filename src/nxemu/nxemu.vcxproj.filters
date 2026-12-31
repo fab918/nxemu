@@ -247,6 +247,15 @@
     <ClCompile Include="ui\views\performance_overlay.cpp">
       <Filter>Source Files\ui\views</Filter>
     </ClCompile>
+    <ClCompile Include="ui\input\pad_reader.cpp">
+      <Filter>Source Files\ui\input</Filter>
+    </ClCompile>
+    <ClCompile Include="ui\views\main_window_pad.cpp">
+      <Filter>Source Files\ui\views</Filter>
+    </ClCompile>
+    <ClCompile Include="ui\views\pad_menu.cpp">
+      <Filter>Source Files\ui\views</Filter>
+    </ClCompile>
     <ClCompile Include="ui\views\popup_menu.cpp">
       <Filter>Source Files\ui\views</Filter>
     </ClCompile>
@@ -425,6 +434,18 @@
       <Filter>Header Files\ui\views</Filter>
     </ClInclude>
     <ClInclude Include="ui\views\performance_overlay.h">
+      <Filter>Header Files\ui\views</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\applets\button_presses.h">
+      <Filter>Header Files\ui\applets</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\input\pad_logic.h">
+      <Filter>Header Files\ui\input</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\input\pad_reader.h">
+      <Filter>Header Files\ui\input</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\views\pad_menu.h">
       <Filter>Header Files\ui\views</Filter>
     </ClInclude>
     <ClInclude Include="ui\views\popup_menu.h">

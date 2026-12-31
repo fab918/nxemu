@@ -22,3 +22,9 @@ body.narrow .message-dialog
 {
     width: 92vw;
 }
+/* The button that Enter, or A on a controller, chooses */
+.message-dialog .dialog-footer button:focus
+{
+    border-color: var(--accent-text);
+    box-shadow: 0 0 0 2dp var(--accent-soft);
+}

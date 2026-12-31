@@ -6,8 +6,6 @@
 
 namespace
 {
-constexpr uint64_t kRepeatDelayMs = 400;
-constexpr uint64_t kRepeatIntervalMs = 70;
 constexpr float kStickThreshold = 0.5f;
 
 constexpr NativeButtonValues kButtonMap[] = {
@@ -23,6 +21,7 @@ constexpr NativeButtonValues kButtonMap[] = {
     NativeButtonValues::Minus,
     NativeButtonValues::LStick,
     NativeButtonValues::RStick,
+    NativeButtonValues::Home,
     NativeButtonValues::DLeft,
     NativeButtonValues::DUp,
     NativeButtonValues::DRight,
@@ -31,14 +30,13 @@ constexpr NativeButtonValues kButtonMap[] = {
 
 bool Repeats(AppletButton button)
 {
-    return button == AppletButton::Left || button == AppletButton::Up || button == AppletButton::Right || button == AppletButton::Down ||
-           button == AppletButton::L || button == AppletButton::R || button == AppletButton::B;
+    return IsDirection(button) || button == AppletButton::L || button == AppletButton::R || button == AppletButton::B;
 }
 } // namespace
 
-void AppletInput::Reset()
+AppletInput::AppletInput() :
+    m_presses(&Repeats)
 {
-    m_primed = false;
 }
 
 IInputMapping & AppletMapping(ISystemModules & modules, NpadIdType id)
@@ -46,10 +44,40 @@ IInputMapping & AppletMapping(ISystemModules & modules, NpadIdType id)
     return modules.Input().Config().Mapping(id == NpadIdType::Handheld ? INPUT_PLAYER_HANDHELD : static_cast<uint32_t>(id));
 }
 
-std::array<bool, static_cast<size_t>(AppletButton::Count)> AppletInput::ReadButtons(ISystemModules & modules)
+NativeButtonValues AppletNativeButton(AppletButton button)
+{
+    return kButtonMap[static_cast<size_t>(button)];
+}
+
+AppletButtons MappedButtons(const IInputMapping & mapping, uint32_t buttons, uint32_t sticks)
+{
+    AppletButtons down{};
+    button_status_t status[static_cast<size_t>(NativeButtonValues::NumButtons)]{};
+    mapping.GetButtonsStatus(status, static_cast<uint32_t>(NativeButtonValues::NumButtons));
+    for (size_t index = 0; index < std::size(kButtonMap); ++index)
+    {
+        down[index] = ((buttons >> index) & 1) != 0 && status[static_cast<size_t>(kButtonMap[index])].value;
+    }
+    const SticksValues values = mapping.GetSticksValues();
+    for (size_t index = 0; index < std::size(values.status); ++index)
+    {
+        if (((sticks >> index) & 1) == 0)
+        {
+            continue;
+        }
+        const StickStatus & stick = values.status[index];
+        down[static_cast<size_t>(AppletButton::Left)] |= stick.x.value < -kStickThreshold;
+        down[static_cast<size_t>(AppletButton::Right)] |= stick.x.value > kStickThreshold;
+        down[static_cast<size_t>(AppletButton::Up)] |= stick.y.value > kStickThreshold;
+        down[static_cast<size_t>(AppletButton::Down)] |= stick.y.value < -kStickThreshold;
+    }
+    return down;
+}
+
+AppletButtons AppletInput::ReadButtons(ISystemModules & modules)
 {
     IOperatingSystem & os = modules.OperatingSystem();
-    std::array<bool, static_cast<size_t>(AppletButton::Count)> down{};
+    AppletButtons down{};
     bool found = false;
     bool activeConnected = false;
     NpadIdType firstConnected = NpadIdType::Invalid;
@@ -68,22 +96,7 @@ std::array<bool, static_cast<size_t>(AppletButton::Count)> AppletInput::ReadButt
             firstStyle = pad.GetNpadStyleIndex();
         }
         activeConnected = activeConnected || id == m_active;
-        std::array<bool, static_cast<size_t>(AppletButton::Count)> padDown{};
-        const IInputMapping & mapping = AppletMapping(modules, id);
-        button_status_t buttons[static_cast<size_t>(NativeButtonValues::NumButtons)]{};
-        mapping.GetButtonsStatus(buttons, static_cast<uint32_t>(NativeButtonValues::NumButtons));
-        for (size_t index = 0; index < std::size(kButtonMap); ++index)
-        {
-            padDown[index] = buttons[static_cast<size_t>(kButtonMap[index])].value;
-        }
-        const SticksValues sticks = mapping.GetSticksValues();
-        for (const StickStatus & stick : sticks.status)
-        {
-            padDown[static_cast<size_t>(AppletButton::Left)] |= stick.x.value < -kStickThreshold;
-            padDown[static_cast<size_t>(AppletButton::Right)] |= stick.x.value > kStickThreshold;
-            padDown[static_cast<size_t>(AppletButton::Up)] |= stick.y.value > kStickThreshold;
-            padDown[static_cast<size_t>(AppletButton::Down)] |= stick.y.value < -kStickThreshold;
-        }
+        const AppletButtons padDown = MappedButtons(AppletMapping(modules, id));
         bool any = false;
         for (size_t index = 0; index < down.size(); ++index)
         {
@@ -108,34 +121,8 @@ std::array<bool, static_cast<size_t>(AppletButton::Count)> AppletInput::ReadButt
 
 std::vector<AppletButton> AppletInput::Poll(ISystemModules & modules)
 {
-    const std::array<bool, static_cast<size_t>(AppletButton::Count)> down = ReadButtons(modules);
     const uint64_t now = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
-    std::vector<AppletButton> pressed;
-    for (size_t index = 0; index < down.size(); ++index)
-    {
-        const AppletButton button = static_cast<AppletButton>(index);
-        if (!down[index])
-        {
-            m_held[index] = false;
-            continue;
-        }
-        if (!m_held[index])
-        {
-            m_held[index] = true;
-            m_repeatAt[index] = now + kRepeatDelayMs;
-            if (m_primed)
-            {
-                pressed.push_back(button);
-            }
-        }
-        else if (m_primed && Repeats(button) && now >= m_repeatAt[index])
-        {
-            m_repeatAt[index] = now + kRepeatIntervalMs;
-            pressed.push_back(button);
-        }
-    }
-    m_primed = true;
-    return pressed;
+    return m_presses.Update(ReadButtons(modules), now);
 }
 
 std::string AppletControllerRml(NpadIdType id, NpadStyleIndex style)

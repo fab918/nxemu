@@ -5018,3 +5018,88 @@ msgstr "GPU · Fotogramas guardados en NxEmu Captures GPU (%1)"
 
 msgid "Cannot create the GPU capture directory in your home folder."
 msgstr "No se puede crear la carpeta de capturas de GPU en tu carpeta personal."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Controller menu"
+msgstr "Menú con el mando"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Hold this button in a game to save, load or quit."
+msgstr "Mantén pulsado este botón en un juego para guardar, cargar o salir."
+
+#: src/nxemu/ui/assets/main_window.rml
+msgid "Menu"
+msgstr "Menú"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "Menu (+)"
+msgstr "Menú (+)"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "The + of the console: Menu on an Xbox controller, Options on a PlayStation one."
+msgstr "El + de la consola: Menú en un mando de Xbox, Options en uno de PlayStation."
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "View (-)"
+msgstr "Vista (-)"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "The - of the console: View on an Xbox controller, Share or Create on a PlayStation one."
+msgstr "El - de la consola: Vista en un mando de Xbox, Share o Create en uno de PlayStation."
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "The logo button. The computer may use it too."
+msgstr "El botón del logotipo. El ordenador también puede usarlo."
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "Only the shortcut opens the menu."
+msgstr "Solo el atajo abre el menú."
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Open the game menu"
+msgstr "Abrir el menú del juego"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Hold to open the menu"
+msgstr "Mantén pulsado para abrir el menú"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Resume"
+msgstr "Reanudar"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Save state"
+msgstr "Guardar estado"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Speed"
+msgstr "Velocidad"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Volume"
+msgstr "Volumen"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Muted"
+msgstr "Silenciado"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Restart the game"
+msgstr "Reiniciar el juego"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Quit the game"
+msgstr "Salir del juego"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Exit NXEmu"
+msgstr "Salir de NXEmu"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Press %1 for the menu or %2 to leave fullscreen"
+msgstr "Pulsa %1 para abrir el menú o %2 para salir de la pantalla completa"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Picture"
+msgstr "Imagen"

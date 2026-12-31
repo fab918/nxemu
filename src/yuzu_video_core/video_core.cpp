@@ -154,7 +154,7 @@ void EndInterfaceFrame(Vulkan::Display & display, const VideoInterfaceArea * gam
             display.EndInterfaceFrame(nullptr);
             return;
         }
-        const Vulkan::DisplayArea area{game_area->x, game_area->y, game_area->width, game_area->height};
+        const Vulkan::DisplayArea area{game_area->x, game_area->y, game_area->width, game_area->height, game_area->gamePaused};
         display.EndInterfaceFrame(&area);
     } catch (const std::exception & exception) {
         LOG_ERROR(Render_Vulkan, "Could not show a frame of the interface: {}", exception.what());

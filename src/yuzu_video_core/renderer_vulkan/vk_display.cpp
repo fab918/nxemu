@@ -252,7 +252,9 @@ void Display::EndInterfaceFrame(const DisplayArea* area) {
     }
     const uint64_t serial = ++interface_serial;
 
-    if (GameIsPresenting() &&
+    // A paused game sends no frame to share: waiting for it would hold back the interface.
+    const bool game_paused = area != nullptr && area->paused;
+    if (!game_paused && GameIsPresenting() &&
         interface_presented.wait_for(interface_lock, InterfaceFrameTimeout,
                                      [this, serial] { return presented_serial >= serial; })) {
         return;

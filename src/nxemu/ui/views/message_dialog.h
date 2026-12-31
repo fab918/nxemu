@@ -1,6 +1,7 @@
 #pragma once
 #include "dialog.h"
 #include <nxemu-core/notification.h>
+#include <nxemu/ui/applets/button_presses.h>
 
 class MessageDialog final : public Dialog
 {
@@ -9,6 +10,7 @@ public:
                   bool question, std::string title, std::string text);
     NotificationResponse Response() const { return m_response; }
     void Dismiss() { Close(); }
+    void Press(AppletButton button);
 private:
     void OnOpen() override;
     void OnCommand(const std::string & command) override;

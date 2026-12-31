@@ -19,6 +19,7 @@ add_library(nxemu_ui STATIC
     applets/applet_message.h
     applets/applet_palette.cpp
     applets/applet_palette.h
+    applets/button_presses.h
     applets/image_blur.cpp
     applets/image_blur.h
     applets/mii_editor.cpp
@@ -68,6 +69,9 @@ add_library(nxemu_ui STATIC
     i18n/translation.h
     input/input_params.cpp
     input/input_params.h
+    input/pad_logic.h
+    input/pad_reader.cpp
+    input/pad_reader.h
     input/input_text.cpp
     input/input_text.h
     library/firmware_avatars.cpp
@@ -106,6 +110,9 @@ add_library(nxemu_ui STATIC
     views/applet_keys.cpp
     views/performance_overlay.cpp
     views/performance_overlay.h
+    views/main_window_pad.cpp
+    views/pad_menu.cpp
+    views/pad_menu.h
     views/popup_menu.cpp
     views/popup_menu.h
     views/rml_events.cpp

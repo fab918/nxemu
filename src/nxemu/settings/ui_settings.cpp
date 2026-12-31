@@ -93,6 +93,7 @@ namespace
         {nullptr, "ShowCheatsButton", &uiSettings.showCheatsButton, false},
         {NXUISetting::ShowCpuBackend, "Debug\\ShowCpuBackend", &uiSettings.showCpuBackend, false, true},
         {nullptr, "Shortcuts", &uiSettings.shortcuts},
+        {NXUISetting::ControllerMenuButton, "Controllers\\MenuButton", &uiSettings.controllerMenuButton, static_cast<uint32_t>(ControllerMenuButton::Plus)},
         {nullptr, "Controllers\\InputDevices", &uiSettings.controllerInputDevices},
         {nullptr, "Performance\\Show", &uiSettings.showPerformance, false},
         {NXUISetting::PerformanceHistory, "Performance\\History", &uiSettings.performanceHistory, false, true},

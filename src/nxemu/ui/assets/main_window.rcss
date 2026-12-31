@@ -3218,6 +3218,376 @@ body.compact #profile .select-icon
     display: none;
 }
 
+/* ---- Driven by a controller ---- */
+
+#pad-library-legend
+{
+    display: none;
+    position: absolute;
+    left: 50%;
+    bottom: 14dp;
+    z-index: 2;
+    width: 340dp;
+    height: 38dp;
+    margin-left: -170dp;
+    align-items: center;
+    justify-content: center;
+    border: 1dp var(--border);
+    border-radius: 19dp;
+    background-color: var(--veil);
+    color: var(--text);
+    font-size: 14dp;
+    pointer-events: none;
+}
+
+body.pad-mode #pad-library-legend
+{
+    display: flex;
+}
+
+body.pad-paused #pad-library-legend
+{
+    display: none;
+}
+
+#pad-library-legend img,
+#pad-legend img
+{
+    width: 22dp;
+    height: 22dp;
+    margin-right: 7dp;
+    image-color: var(--text);
+}
+
+#pad-library-legend span,
+#pad-legend span
+{
+    margin-right: 18dp;
+}
+
+#popup-menu .menu-item.focused
+{
+    background-color: var(--accent);
+    color: var(--on-accent);
+}
+
+/* Hold the button to open the menu: said over the game, with how much of the wait is done. */
+#pad-hold
+{
+    display: none;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 40dp;
+    z-index: 3;
+    justify-content: center;
+    pointer-events: none;
+}
+
+#pad-hold.shown
+{
+    display: flex;
+}
+
+.pad-hold-pill
+{
+    display: flex;
+    position: relative;
+    align-items: center;
+    padding: 9dp 20dp 12dp 14dp;
+    border: 1dp #24344f;
+    border-radius: 12dp;
+    background-color: rgba(7, 11, 20, 225);
+    color: #e6ebf2;
+    font-size: 16dp;
+}
+
+#pad-hold-button
+{
+    margin-right: 11dp;
+}
+
+#pad-hold-button img
+{
+    display: block;
+    width: 26dp;
+    height: 26dp;
+}
+
+#pad-hold-button.named
+{
+    padding: 3dp 10dp;
+    border: 1dp #3d5a8a;
+    border-radius: 7dp;
+    background-color: #18233a;
+    font-size: 14dp;
+    font-weight: bold;
+}
+
+.pad-hold-track
+{
+    display: none;
+    position: absolute;
+    left: 14dp;
+    right: 14dp;
+    bottom: 5dp;
+    height: 3dp;
+    border-radius: 2dp;
+    background-color: rgba(143, 184, 255, 45);
+}
+
+#pad-hold.holding .pad-hold-track
+{
+    display: block;
+}
+
+#pad-hold-fill
+{
+    width: 0;
+    height: 3dp;
+    border-radius: 2dp;
+    background-color: #2f7df6;
+}
+
+/* The menu dims what is behind it; the word Paused would only repeat it. */
+body.pad-paused #pause-panel
+{
+    display: none;
+}
+
+#pad-menu
+{
+    display: none;
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 11;
+    background-color: rgba(4, 7, 14, 150);
+}
+
+#pad-menu.shown
+{
+    display: block;
+}
+
+#pad-menu.prepared
+{
+    display: block;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.pad-panel
+{
+    display: flex;
+    flex-direction: column;
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 440dp;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 18dp 20dp 14dp 20dp;
+    border-right: 1dp var(--border);
+    background-color: var(--chrome);
+    color: var(--text);
+}
+
+#pad-menu.shown .pad-panel
+{
+    animation: 0.16s cubic-out pad-panel-in;
+}
+
+@keyframes pad-panel-in
+{
+    from { left: -90dp; opacity: 0; }
+    to { left: 0dp; opacity: 1; }
+}
+
+.pad-header
+{
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    margin: 0 8dp 14dp 8dp;
+}
+
+#pad-icon
+{
+    flex-shrink: 0;
+    width: 60dp;
+    height: 60dp;
+    margin-right: 15dp;
+    border-radius: 12dp;
+}
+
+.pad-heading
+{
+    flex: 1;
+    min-width: 0;
+}
+
+#pad-title
+{
+    max-height: 2.5em;
+    overflow: hidden;
+    font-size: 20dp;
+    line-height: 1.25em;
+    font-weight: bold;
+}
+
+#pad-details
+{
+    margin-top: 4dp;
+    color: var(--text-muted);
+    font-size: 13dp;
+}
+
+#pad-page-title
+{
+    flex-shrink: 0;
+    margin: 0 8dp 10dp 8dp;
+    padding-top: 14dp;
+    border-top: 1dp var(--border);
+    font-size: 17dp;
+    font-weight: bold;
+}
+
+#pad-page-text
+{
+    flex-shrink: 0;
+    margin: 0 8dp 16dp 8dp;
+    color: var(--text-secondary);
+    font-size: 15dp;
+    line-height: 1.4em;
+}
+
+#pad-items
+{
+    flex: 1;
+    min-height: 0;
+    overflow: hidden auto;
+}
+
+.pad-item
+{
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    height: 41dp;
+    margin-bottom: 2dp;
+    padding: 0 12dp 0 14dp;
+    border-radius: 10dp;
+    font-size: 16dp;
+    cursor: pointer;
+}
+
+.pad-item-icon
+{
+    flex-shrink: 0;
+    width: 21dp;
+    height: 21dp;
+    margin-right: 15dp;
+    image-color: var(--text-secondary);
+}
+
+.pad-item-label
+{
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.pad-item-value
+{
+    flex-shrink: 0;
+    margin: 0 5dp;
+    color: var(--text-muted);
+    font-size: 14dp;
+    white-space: nowrap;
+}
+
+.pad-item-less,
+.pad-item-more
+{
+    visibility: hidden;
+    flex-shrink: 0;
+    width: 15dp;
+    height: 15dp;
+}
+
+.pad-item.adjusts.focused .pad-item-less,
+.pad-item.adjusts.focused .pad-item-more
+{
+    visibility: visible;
+}
+
+.pad-item.danger
+{
+    color: var(--danger);
+}
+
+.pad-item.danger .pad-item-icon
+{
+    image-color: var(--danger);
+}
+
+.pad-item.focused
+{
+    background-color: var(--accent);
+    color: var(--on-accent);
+}
+
+.pad-item.danger.focused
+{
+    background-color: var(--danger-button);
+}
+
+.pad-item.focused .pad-item-icon,
+.pad-item.focused .pad-item-less,
+.pad-item.focused .pad-item-more
+{
+    image-color: var(--on-accent);
+}
+
+.pad-item.focused .pad-item-value
+{
+    color: var(--on-accent);
+}
+
+.pad-item.disabled
+{
+    color: var(--text-disabled);
+    cursor: default;
+}
+
+.pad-item.disabled .pad-item-icon
+{
+    image-color: var(--text-disabled);
+}
+
+#pad-legend
+{
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    margin: 8dp 8dp 0 8dp;
+    padding-top: 12dp;
+    border-top: 1dp var(--border);
+    color: var(--text-secondary);
+    font-size: 14dp;
+}
+
+#pad-menu .absent
+{
+    display: none;
+}
+
 /* PopupMenu places submenus itself so they stay in the window. */
 #popup-menu .menu-item.has-submenu > .menu-anchor > .menu-popup
 {

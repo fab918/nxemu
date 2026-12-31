@@ -1005,6 +1005,14 @@ msgid "In game"
 msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Controller menu"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Hold this button in a game to save, load or quit."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/nxemu/ui/assets/controller_dialog.rml
 msgid "Restore defaults"
 msgstr ""
@@ -1112,6 +1120,7 @@ msgstr ""
 #: src/nxemu/ui/assets/shader_import_dialog.rml
 #: src/nxemu/ui/assets/shader_profile_dialog.rml
 #: src/nxemu/ui/applets/software_keyboard.cpp
+#: src/nxemu/ui/views/main_window_pad.cpp
 #: src/nxemu/ui/views/shader_import_dialog.cpp
 #: src/android/app/src/main/java/org/nxemu/ui/emulation/EmulationActivity.kt
 #: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
@@ -1227,6 +1236,7 @@ msgid "Graphics device"
 msgstr ""
 
 #: src/nxemu/ui/assets/general_dialog.rml
+#: src/nxemu/ui/views/main_window_pad.cpp
 msgid "Console mode"
 msgstr ""
 
@@ -1236,6 +1246,7 @@ msgstr ""
 
 #: src/nxemu/ui/assets/general_dialog.rml
 #: src/nxemu/ui/views/main_window.cpp
+#: src/nxemu/ui/views/main_window_pad.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Docked"
 msgstr ""
@@ -1247,6 +1258,7 @@ msgstr ""
 #: src/nxemu/ui/assets/general_dialog.rml
 #: src/nxemu/ui/views/controller_dialog.cpp
 #: src/nxemu/ui/views/main_window.cpp
+#: src/nxemu/ui/views/main_window_pad.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Handheld"
 msgstr ""
@@ -1258,6 +1270,7 @@ msgstr ""
 
 #: src/nxemu/ui/assets/general_dialog.rml
 #: src/nxemu/ui/assets/main_window.rml
+#: src/nxemu/ui/views/main_window_pad.cpp
 msgid "Graphics profile"
 msgstr ""
 
@@ -1324,6 +1337,7 @@ msgid "Whole pictures only: no tearing."
 msgstr ""
 
 #: src/nxemu/ui/assets/general_dialog.rml
+#: src/nxemu/ui/views/main_window_pad.cpp
 msgid "Profile"
 msgstr ""
 
@@ -1396,6 +1410,23 @@ msgstr ""
 msgid "Maximise or restore"
 msgstr ""
 
+#. shown beside the controller's buttons, as in "(A) Play (X) Options".
+#: src/nxemu/ui/assets/main_window.rml
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_activity.cpp
+msgid "Play"
+msgstr ""
+
+#: src/nxemu/ui/assets/main_window.rml
+#: src/nxemu/ui/input/input_text.cpp
+#: src/android/app/src/main/jni/ui/ui_activity.cpp
+msgid "Options"
+msgstr ""
+
+#: src/nxemu/ui/assets/main_window.rml
+msgid "Menu"
+msgstr ""
+
 #: src/nxemu/ui/assets/main_window.rml
 msgid "Library"
 msgstr ""
@@ -1409,6 +1440,7 @@ msgid "Clear search"
 msgstr ""
 
 #: src/nxemu/ui/assets/main_window.rml
+#: src/nxemu/ui/views/main_window_pad.cpp
 msgid "Sort games"
 msgstr ""
 
@@ -1431,6 +1463,7 @@ msgstr ""
 
 #: src/nxemu/ui/assets/main_window.rml
 #: src/nxemu/ui/views/main_window.cpp
+#: src/nxemu/ui/views/main_window_pad.cpp
 #: src/android/app/src/main/jni/ui/ui_activity.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Play time"
@@ -1446,6 +1479,7 @@ msgstr ""
 
 #: src/nxemu/ui/assets/main_window.rml
 #: src/nxemu/ui/applets/applet_message.cpp
+#: src/nxemu/ui/views/main_window_pad.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Details"
 msgstr ""
@@ -1507,13 +1541,6 @@ msgstr ""
 msgid "Folders"
 msgstr ""
 
-#. shown beside the controller's buttons, as in "(A) Play (X) Options".
-#: src/nxemu/ui/assets/main_window.rml
-#: src/nxemu/ui/views/main_window.cpp
-#: src/android/app/src/main/jni/ui/ui_activity.cpp
-msgid "Play"
-msgstr ""
-
 #: src/nxemu/ui/assets/main_window.rml
 msgid "Scanning games..."
 msgstr ""
@@ -1540,6 +1567,7 @@ msgstr ""
 
 #: src/nxemu/ui/assets/main_window.rml
 #: src/nxemu/ui/views/main_window.cpp
+#: src/nxemu/ui/views/main_window_pad.cpp
 msgid "Cheats"
 msgstr ""
 
@@ -1582,6 +1610,7 @@ msgstr ""
 #: src/nxemu/ui/assets/profiles_dialog.rml
 #: src/nxemu/ui/applets/applet_message.cpp
 #: src/nxemu/ui/applets/software_keyboard.cpp
+#: src/nxemu/ui/views/pad_menu.cpp
 #: src/android/app/src/main/jni/ui/ui_activity.cpp
 msgid "Back"
 msgstr ""
@@ -1821,6 +1850,7 @@ msgid "Minus"
 msgstr ""
 
 #: src/nxemu/ui/input/input_text.cpp
+#: src/nxemu/ui/views/advanced_dialog.cpp
 #: src/nxemu/ui/views/controller_dialog.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Home"
@@ -1863,11 +1893,6 @@ msgstr ""
 
 #: src/nxemu/ui/input/input_text.cpp
 msgid "Share"
-msgstr ""
-
-#: src/nxemu/ui/input/input_text.cpp
-#: src/android/app/src/main/jni/ui/ui_activity.cpp
-msgid "Options"
 msgstr ""
 
 #: src/nxemu/ui/input/input_text.cpp
@@ -2259,6 +2284,30 @@ msgstr ""
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "Compact"
+msgstr ""
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "Menu (+)"
+msgstr ""
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "The + of the console: Menu on an Xbox controller, Options on a PlayStation one."
+msgstr ""
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "View (-)"
+msgstr ""
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "The - of the console: View on an Xbox controller, Share or Create on a PlayStation one."
+msgstr ""
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "The logo button. The computer may use it too."
+msgstr ""
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "Only the shortcut opens the menu."
 msgstr ""
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
@@ -2738,6 +2787,7 @@ msgid "Fills the window whatever its shape. The picture is deformed."
 msgstr ""
 
 #: src/nxemu/ui/views/general_dialog.cpp
+#: src/nxemu/ui/views/main_window_pad.cpp
 msgid "On"
 msgstr ""
 
@@ -2762,6 +2812,7 @@ msgid "The screen always gets the newest picture. No tearing and less delay, for
 msgstr ""
 
 #: src/nxemu/ui/views/general_dialog.cpp
+#: src/nxemu/ui/views/main_window_pad.cpp
 msgid "Off"
 msgstr ""
 
@@ -2880,6 +2931,7 @@ msgid "Exit"
 msgstr ""
 
 #: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window_pad.cpp
 msgid "Fullscreen"
 msgstr ""
 
@@ -2893,6 +2945,7 @@ msgstr ""
 
 #: src/nxemu/ui/views/hotkeys.h
 #: src/nxemu/ui/views/main_window.cpp
+#: src/nxemu/ui/views/main_window_pad.cpp
 msgid "Show performance"
 msgstr ""
 
@@ -2921,6 +2974,11 @@ msgstr ""
 #: src/nxemu/ui/views/hotkeys.h
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Quick load"
+msgstr ""
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Open the game menu"
 msgstr ""
 
 #: src/nxemu/ui/views/loading_screen.cpp
@@ -3106,15 +3164,16 @@ msgid "Saving the state..."
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
+#: src/nxemu/ui/views/main_window_pad.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/emulation/EmulationActivity.kt
+msgid "Load state"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
 msgid ""
 "Load the state of %1?\n"
 "\n"
 "What you did in the game since then will be lost."
-msgstr ""
-
-#: src/nxemu/ui/views/main_window.cpp
-#: src/android/app/src/main/java/org/nxemu/ui/emulation/EmulationActivity.kt
-msgid "Load state"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -3177,6 +3236,28 @@ msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "This file is not a valid NXEmu CPU code file."
+msgstr ""
+
+#. the name of the file a game's save data is exported to.
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "%1 save data.zip"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_activity.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Save data"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/main/GameDataActions.kt
+msgid "Could not write the zip file"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Export save data"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -3315,6 +3396,7 @@ msgid "&About NXEmu"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
+#: src/nxemu/ui/views/main_window_pad.cpp
 msgid "%n game"
 msgid_plural "%n games"
 msgstr[0] ""
@@ -3342,12 +3424,6 @@ msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "More actions"
-msgstr ""
-
-#: src/nxemu/ui/views/main_window.cpp
-#: src/nxemu/ui/views/scaling_filters.h
-#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
-msgid "Balanced"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -3403,6 +3479,25 @@ msgid "This game sends stereo sound."
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
+msgid "Open saves"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Export..."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Restore a copy"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_activity.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Console"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
 msgid "Start Game"
 msgstr ""
 
@@ -3419,15 +3514,11 @@ msgid "Import..."
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
-msgid "Export..."
-msgstr ""
-
-#: src/nxemu/ui/views/main_window.cpp
 msgid "Reset..."
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
-msgid "Open saves"
+msgid "Saves"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -3443,6 +3534,7 @@ msgid "No cheats for this game build"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
+#: src/nxemu/ui/views/main_window_pad.cpp
 msgid "Enable / disable all"
 msgstr ""
 
@@ -3459,10 +3551,6 @@ msgid "Manage profiles"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
-msgid "Saves"
-msgstr ""
-
-#: src/nxemu/ui/views/main_window.cpp
 msgid "Shader cache"
 msgstr ""
 
@@ -3472,6 +3560,19 @@ msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Resolution scale: higher values give a sharper picture but need more graphics power."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid ""
+"Replace the save data of %1 with the copy of %2?\n"
+"\n"
+"The save data it has now is copied first, so you can go back."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "The copy could not be restored. The save data was not changed."
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -3487,11 +3588,15 @@ msgid "Shaders ready"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
-msgid "Press %1 or %2 to leave fullscreen"
+msgid "Press %1 to show the interface"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
-msgid "Press %1 to show the interface"
+msgid "Press %1 for the menu or %2 to leave fullscreen"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Press %1 or %2 to leave fullscreen"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -3523,8 +3628,74 @@ msgid ""
 "Any unsaved progress will be lost."
 msgstr ""
 
+#: src/nxemu/ui/views/main_window.cpp
+#: src/nxemu/ui/views/scaling_filters.h
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Balanced"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Hold to open the menu"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Resume"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Save state"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Speed"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Volume"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Muted"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Picture"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Restart the game"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Quit the game"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Exit NXEmu"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+#: src/android/app/src/main/jni/ui/ui_activity.cpp
+msgid "View"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+#: src/android/app/src/main/jni/ui/ui_activity.cpp
+msgid "List"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+#: src/android/app/src/main/jni/ui/ui_activity.cpp
+msgid "Grid"
+msgstr ""
+
 #: src/nxemu/ui/views/message_dialog.cpp
 msgid "Yes"
+msgstr ""
+
+#: src/nxemu/ui/views/pad_menu.cpp
+#: src/android/app/src/main/jni/ui/ui_activity.cpp
+msgid "Select"
 msgstr ""
 
 #: src/nxemu/ui/views/performance_overlay.cpp
@@ -3812,11 +3983,6 @@ msgstr ""
 
 #: src/android/app/src/main/jni/ui/ui_activity.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
-msgid "Console"
-msgstr ""
-
-#: src/android/app/src/main/jni/ui/ui_activity.cpp
-#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Interface"
 msgstr ""
 
@@ -3838,11 +4004,6 @@ msgstr ""
 #: src/android/app/src/main/jni/ui/ui_activity.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Add-ons"
-msgstr ""
-
-#: src/android/app/src/main/jni/ui/ui_activity.cpp
-#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
-msgid "Save data"
 msgstr ""
 
 #: src/android/app/src/main/jni/ui/ui_activity.cpp
@@ -3886,10 +4047,6 @@ msgid "Search games"
 msgstr ""
 
 #: src/android/app/src/main/jni/ui/ui_activity.cpp
-msgid "Select"
-msgstr ""
-
-#: src/android/app/src/main/jni/ui/ui_activity.cpp
 msgid "Tap a game to play it, hold it for its options"
 msgstr ""
 
@@ -3919,18 +4076,6 @@ msgstr ""
 
 #: src/android/app/src/main/jni/ui/ui_activity.cpp
 msgid "Recently played"
-msgstr ""
-
-#: src/android/app/src/main/jni/ui/ui_activity.cpp
-msgid "View"
-msgstr ""
-
-#: src/android/app/src/main/jni/ui/ui_activity.cpp
-msgid "Grid"
-msgstr ""
-
-#: src/android/app/src/main/jni/ui/ui_activity.cpp
-msgid "List"
 msgstr ""
 
 #: src/android/app/src/main/jni/ui/ui_activity.cpp
@@ -4485,16 +4630,7 @@ msgid "Add-on content"
 msgstr ""
 
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
-msgid "Export save data"
-msgstr ""
-
-#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Save a copy as a zip file"
-msgstr ""
-
-#. the name of the file a game's save data is exported to.
-#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
-msgid "%1 save data.zip"
 msgstr ""
 
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
@@ -5015,10 +5151,6 @@ msgid "The save data is exported."
 msgstr ""
 
 #: src/android/app/src/main/java/org/nxemu/ui/main/GameDataActions.kt
-msgid "Could not write the zip file"
-msgstr ""
-
-#: src/android/app/src/main/java/org/nxemu/ui/main/GameDataActions.kt
 msgid "Importing the save data..."
 msgstr ""
 
@@ -5125,19 +5257,4 @@ msgstr ""
 
 #: src/android/app/src/main/java/org/nxemu/utils/GpuDriverFetcher.kt
 msgid "Couldn't reach GitHub"
-msgstr ""
-
-#: src/nxemu/ui/views/main_window.cpp
-#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
-msgid "Restore a copy"
-msgstr ""
-
-#: src/nxemu/ui/views/main_window.cpp
-#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
-msgid "Replace the save data of %1 with the copy of %2?\n\nThe save data it has now is copied first, so you can go back."
-msgstr ""
-
-#: src/nxemu/ui/views/main_window.cpp
-#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
-msgid "The copy could not be restored. The save data was not changed."
 msgstr ""

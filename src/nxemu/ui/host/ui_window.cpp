@@ -477,7 +477,7 @@ void UiWindow::HandleEvent(const SDL_Event & event)
     RmlSDL::InputEventHandler(m_context, m_window, forwarded);
 }
 
-bool UiWindow::Render(const PixelRect * gameArea)
+bool UiWindow::Render(const PixelRect * gameArea, bool gamePaused)
 {
     if (m_dialogWindow != nullptr)
     {
@@ -517,7 +517,7 @@ bool UiWindow::Render(const PixelRect * gameArea)
 
     if (gameArea != nullptr)
     {
-        const VideoInterfaceArea area{gameArea->x, gameArea->y, static_cast<uint32_t>(gameArea->width), static_cast<uint32_t>(gameArea->height)};
+        const VideoInterfaceArea area{gameArea->x, gameArea->y, static_cast<uint32_t>(gameArea->width), static_cast<uint32_t>(gameArea->height), gamePaused};
         m_video->EndInterfaceFrame(&area);
     }
     else

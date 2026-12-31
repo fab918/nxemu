@@ -5001,3 +5001,88 @@ msgstr "GPU · NxEmu Captures GPU에 프레임을 저장했습니다 (%1)"
 
 msgid "Cannot create the GPU capture directory in your home folder."
 msgstr "홈 폴더에 GPU 캡처 폴더를 만들 수 없습니다."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Controller menu"
+msgstr "컨트롤러 메뉴"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Hold this button in a game to save, load or quit."
+msgstr "게임에서 이 버튼을 길게 누르면 저장하거나 불러오거나 종료할 수 있습니다."
+
+#: src/nxemu/ui/assets/main_window.rml
+msgid "Menu"
+msgstr "메뉴"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "Menu (+)"
+msgstr "메뉴 (+)"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "The + of the console: Menu on an Xbox controller, Options on a PlayStation one."
+msgstr "콘솔의 + 버튼입니다. Xbox 컨트롤러에서는 메뉴, PlayStation 컨트롤러에서는 Options입니다."
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "View (-)"
+msgstr "보기 (-)"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "The - of the console: View on an Xbox controller, Share or Create on a PlayStation one."
+msgstr "콘솔의 - 버튼입니다. Xbox 컨트롤러에서는 보기, PlayStation 컨트롤러에서는 Share 또는 Create입니다."
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "The logo button. The computer may use it too."
+msgstr "로고 버튼입니다. 컴퓨터에서도 사용할 수 있습니다."
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "Only the shortcut opens the menu."
+msgstr "단축키로만 메뉴를 엽니다."
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Open the game menu"
+msgstr "게임 메뉴 열기"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Hold to open the menu"
+msgstr "길게 눌러 메뉴 열기"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Resume"
+msgstr "계속하기"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Save state"
+msgstr "상태 저장"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Speed"
+msgstr "속도"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Volume"
+msgstr "음량"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Muted"
+msgstr "음소거됨"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Restart the game"
+msgstr "게임 다시 시작"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Quit the game"
+msgstr "게임 종료"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Exit NXEmu"
+msgstr "NXEmu 종료"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Press %1 for the menu or %2 to leave fullscreen"
+msgstr "%1 키로 메뉴를 열고 %2 키로 전체 화면을 종료합니다"
+
+#: src/nxemu/ui/views/main_window_pad.cpp
+msgid "Picture"
+msgstr "화면"

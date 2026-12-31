@@ -10,6 +10,7 @@ constexpr const char * StartGamesInFullscreen = "nxui:StartGamesInFullscreen";
 constexpr const char * StartGamesWithUiHidden = "nxui:StartGamesWithUiHidden";
 constexpr const char * ShowCpuBackend = "nxui:ShowCpuBackend";
 constexpr const char * EnableDiscordPresence = "nxui:EnableDiscordPresence";
+constexpr const char * ControllerMenuButton = "nxui:ControllerMenuButton";
 constexpr const char * PerformanceHistory = "nxui:PerformanceHistory";
 constexpr const char * PerformanceRange = "nxui:PerformanceRange";
 constexpr const char * PerformanceFrameTime = "nxui:PerformanceFrameTime";

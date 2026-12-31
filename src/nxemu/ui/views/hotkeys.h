@@ -20,6 +20,7 @@ enum class HotkeyId
     SpeedLimit,
     QuickSave,
     QuickLoad,
+    GameMenu,
 };
 
 namespace Hotkeys
@@ -59,6 +60,7 @@ inline constexpr Info kAll[] = {
     {HotkeyId::SpeedLimit, "ToggleSpeedLimit", TrMark("Change speed"), true},
     {HotkeyId::QuickSave, "QuickSave", TrMark("Quick save"), true},
     {HotkeyId::QuickLoad, "QuickLoad", TrMark("Quick load"), true},
+    {HotkeyId::GameMenu, "GameMenu", TrMark("Open the game menu"), true},
 };
 
 Shortcut Default(HotkeyId id);
