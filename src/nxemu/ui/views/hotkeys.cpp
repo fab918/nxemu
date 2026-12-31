@@ -85,6 +85,7 @@ Shortcut Hotkeys::Default(HotkeyId id)
     case HotkeyId::SpeedLimit: return {SDLK_U, true};
     case HotkeyId::QuickSave: return {SDLK_F6};
     case HotkeyId::QuickLoad: return {SDLK_F9};
+    case HotkeyId::FastForward: return {SDLK_F8};
     }
     return {};
 }

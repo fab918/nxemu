@@ -31,6 +31,7 @@ public:
     void GatherGPUDirtyMemory(ICacheInvalidator * invalidator) override;
     void GatherGPUDirtyMemoryForReadback(ICacheInvalidator * invalidator) override;
     uint64_t GetGPUTicks() override;
+    bool SetGameSpeed(uint32_t percent) override;
     uint64_t GetProgramId() override;
     bool GetExitLocked() const override;
     void GameFrameEnd() override;

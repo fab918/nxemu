@@ -987,6 +987,12 @@
     <ClInclude Include="core\core_timing.h">
       <Filter>Header Files\core</Filter>
     </ClInclude>
+    <ClInclude Include="core\native_guest_clock.h">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
+    <ClInclude Include="core\speed_clock.h">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
     <ClInclude Include="core\wall_clock.h">
       <Filter>Header Files\core</Filter>
     </ClInclude>

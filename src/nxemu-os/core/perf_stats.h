@@ -88,7 +88,7 @@ class SpeedLimiter {
 public:
     using Clock = std::chrono::steady_clock;
 
-    void DoSpeedLimiting(std::chrono::microseconds current_system_time_us);
+    void DoSpeedLimiting(std::chrono::microseconds current_system_time_us, uint32_t clock_speed);
 
 private:
     /// Emulated system time (in microseconds) at the last limiter invocation

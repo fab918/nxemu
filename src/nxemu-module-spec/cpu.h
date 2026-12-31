@@ -1,5 +1,6 @@
 #pragma once
 #include "base.h"
+#include <atomic>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -74,13 +75,24 @@ struct CpuDebugWatchpoint
     CpuDebugWatchpointType type;
 };
 
+// The clock of the guest for the native code of a game, which reads the counter of the host by
+// itself: guest_anchor + (counter - host_anchor) * factor. It changes while threads read it: they
+// start again when sequence is odd or not the same at the end.
+struct NativeGuestClock
+{
+    std::atomic<uint32_t> sequence{};
+    std::atomic<uint64_t> host_anchor{};
+    std::atomic<uint64_t> guest_anchor{};
+    std::atomic<uint64_t> factor_low{}; // 64.64 fixed point
+    std::atomic<uint64_t> factor_high{};
+};
+
 nxinterface ICoreTiming
 {
     virtual void AddTicks(uint64_t ticks) = 0;
     virtual int64_t GetDowncount() const = 0;
     virtual uint64_t GetClockTicks() const = 0;
-    // The ticks that native code adds to the counter of the host, since a loaded save state moves the time
-    virtual uint64_t NativeClockOffset() const = 0;
+    virtual const NativeGuestClock & NativeClock() const = 0;
     virtual void BeginCpuRun(uint32_t core) = 0;
     virtual void EndCpuRun(uint32_t core) = 0;
     virtual bool CpuHleSynchronizationEnabled() const = 0;
@@ -204,7 +216,7 @@ struct NativeExecutionParameters
     uint32_t lock{1};
     uint32_t is_running{};
     uint32_t magic{0x4D45584E}; // 'NXEM'
-    uint64_t clock_offset{};
+    const NativeGuestClock * clock{};
 };
 
 nxinterface IKernelThread

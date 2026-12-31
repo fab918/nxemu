@@ -47,8 +47,11 @@ static VkPresentModeKHR ChooseSwapPresentMode(bool has_imm, bool has_mailbox,
                                               bool has_fifo_relaxed) {
     const bool uncapped = !g_settings->GetBool(NXOsSetting::UseSpeedLimit) &&
                           g_settings->GetBool(NXOsSetting::UncappedPresent);
-    return SelectPresentMode(videoSettings.vsync_mode, uncapped, has_imm, has_mailbox,
-                             has_fifo_relaxed);
+    // Fast-forward draws more frames than the display shows. Mailbox is no way out: with three
+    // images it held a game to twice the refresh rate of the display.
+    const bool fast_forward = g_settings->GetInt(NXOsSetting::GameSpeed) > 100;
+    return SelectPresentMode(videoSettings.vsync_mode, uncapped || fast_forward, has_imm,
+                             has_mailbox, has_fifo_relaxed);
 }
 
 VkExtent2D ChooseSwapExtent(const VkSurfaceCapabilitiesKHR& capabilities, uint32_t width, uint32_t height) {

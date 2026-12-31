@@ -39,7 +39,8 @@ Conductor::Conductor(Core::System & system, Container & container, DisplayList &
             "ScreenComposition",
             [this](int64_t, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
                 this->RequestVsync();
-                m_system.SpeedLimiter().DoSpeedLimiting(m_system.CoreTiming().GetGlobalTimeUs());
+                m_system.SpeedLimiter().DoSpeedLimiting(m_system.CoreTiming().GetGlobalTimeUs(),
+                                                         m_system.CoreTiming().Speed());
                 return std::chrono::nanoseconds(this->ScheduleNextFrame());
             });
     }
@@ -152,8 +153,9 @@ int64_t Conductor::GetNextTicks() const
         }
         else
         {
-            // Run at unlocked framerate.
-            speed_scale = 0.01f;
+            // Run at unlocked framerate. Fast-forwarding must not bring these events, already very
+            // close to each other, even closer in host time.
+            speed_scale = 0.0001f * static_cast<float>(m_system.CoreTiming().Speed());
         }
     }
 

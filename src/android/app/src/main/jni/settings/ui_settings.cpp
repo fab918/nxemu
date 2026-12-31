@@ -60,6 +60,7 @@ namespace
         {NXUISetting::OverlayControlData, "OverlayControlData", &uiSettings.overlayControlData, ""},
         {NXUISetting::ThemeMode, "ThemeMode", &uiSettings.themeMode, ThemeMode::FollowSystem},
         {NXUISetting::LockDrawer, "LockDrawer", &uiSettings.lockDrawer, false},
+        {NXUISetting::FastForwardSpeed, "FastForwardSpeed", &uiSettings.fastForwardSpeed, 200},
         {NXUISetting::GameListSort, "GameListSort", &uiSettings.gameListSort, 0},
         {NXUISetting::GameListView, "GameListView", &uiSettings.gameListView, 0},
         {NXUISetting::GameCardSize, "GameCardSize", &uiSettings.gameCardSize, 1},

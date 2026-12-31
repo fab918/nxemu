@@ -829,6 +829,8 @@
     <ClInclude Include="core\heap_tracker.h" />
     <ClInclude Include="core\host_memory.h" />
     <ClInclude Include="core\shared_cpu_clock.h" />
+    <ClInclude Include="core\native_guest_clock.h" />
+    <ClInclude Include="core\speed_clock.h" />
     <ClInclude Include="core\hle_execution_time.h" />
     <ClInclude Include="core\cpu_manager.h" />
     <ClInclude Include="core\debugger\debugger.h" />

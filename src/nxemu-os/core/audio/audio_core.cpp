@@ -74,6 +74,11 @@ bool AudioCore::IsShuttingDown() const
     return system.IsShuttingDown();
 }
 
+uint32_t AudioCore::GameSpeed() const
+{
+    return system.CoreTiming().Speed();
+}
+
 bool AudioCore::SurroundAllowed() const
 {
     return osSettings.surround_allowed.load(std::memory_order_relaxed);

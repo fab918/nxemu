@@ -27,6 +27,8 @@
 #include "yuzu_common/string_util.h"
 #include "hid_core/frontend/emulated_controller.h"
 #include "hid_core/hid_core.h"
+#include "network/network.h"
+#include "network/room_member.h"
 #ifdef ANDROID
 #include <jni.h>
 #endif
@@ -118,6 +120,7 @@ void OSManager::EmulationStarting()
     }
     g_settings->SetBool(NXOsSetting::UseSpeedLimit, true);
     g_settings->SetBool(NXOsSetting::UncappedPresent, false);
+    g_settings->SetInt(NXOsSetting::GameSpeed, 100);
 
     if (m_emuThread && m_emuThread->AwaitingRelease())
     {
@@ -139,6 +142,7 @@ void OSManager::EmulationStopping(bool wait)
     NotifyApplicationBackgroundedBeforeShutdown();
     g_settings->SetBool(NXOsSetting::UseSpeedLimit, true);
     g_settings->SetBool(NXOsSetting::UncappedPresent, false);
+    g_settings->SetInt(NXOsSetting::GameSpeed, 100);
     g_settings->SetBool(NXCoreSetting::Is64BitProgram, false);
     g_settings->SetBool(NXCoreSetting::Has36BitAddressSpace, false);
     g_settings->SetBool(NXCoreSetting::Has39BitAddressSpace, false);
@@ -491,6 +495,22 @@ void OSManager::GatherGPUDirtyMemoryForReadback(ICacheInvalidator * invalidator)
 uint64_t OSManager::GetGPUTicks()
 {
     return m_coreSystem.CoreTiming().GetGPUTicks();
+}
+
+bool OSManager::SetGameSpeed(uint32_t percent)
+{
+    if (percent != 100)
+    {
+        // The other players stay at the normal speed.
+        const std::shared_ptr<Network::RoomMember> member = m_coreSystem.GetRoomNetwork().GetRoomMember().lock();
+        if (member != nullptr && member->IsConnected())
+        {
+            return false;
+        }
+    }
+    m_coreSystem.CoreTiming().SetSpeed(percent);
+    g_settings->SetInt(NXOsSetting::GameSpeed, static_cast<int32_t>(percent));
+    return true;
 }
 
 uint64_t OSManager::GetProgramId()

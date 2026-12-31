@@ -5001,3 +5001,16 @@ msgstr "GPU · NxEmu Captures GPUにフレームを保存しました (%1)"
 
 msgid "Cannot create the GPU capture directory in your home folder."
 msgstr "ホームフォルダーにGPUキャプチャ用のフォルダーを作成できません。"
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Fast forward"
+msgstr "早送り"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Fast forward is not available in a multiplayer room"
+msgstr "マルチプレイルームでは早送りを使用できません"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Hold the shortcut to fast-forward until you release it, or press it briefly to switch."
+msgstr "ショートカットを長押しすると離すまで早送りし、短く押すとオン/オフを切り替えます。"

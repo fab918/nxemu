@@ -349,6 +349,7 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEve
             override fun onDrawerOpened(drawerView: View) {
                 drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED)
                 updatePauseLabel()
+                updateFastForwardLabels()
                 drawerMenuItems().first().requestFocus()
             }
 
@@ -364,6 +365,11 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEve
         findViewById<TextView>(R.id.menu_exit).text = tr("Exit emulation")
         findViewById<TextView>(R.id.menu_save_state).text = tr("Quick save")
         findViewById<TextView>(R.id.menu_load_state).text = tr("Load recent state")
+        findViewById<View>(R.id.menu_fast_forward).setOnClickListener {
+            drawerLayout.closeDrawers()
+            setGameSpeed(if (NativeLibrary.getGameSpeed() == NORMAL_SPEED) fastForwardSpeed() else NORMAL_SPEED)
+        }
+        findViewById<View>(R.id.menu_fast_forward_speed).setOnClickListener { nextFastForwardSpeed() }
         findViewById<View>(R.id.menu_save_state).setOnClickListener {
             drawerLayout.closeDrawers()
             saveState()
@@ -382,7 +388,40 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEve
             exitGame()
         }
         updatePauseLabel()
+        updateFastForwardLabels()
         updateLockDrawerLabel()
+    }
+
+    private fun fastForwardSpeed(): Int {
+        val speed = NativeLibrary.getSettingInt(NXUISetting.FastForwardSpeed)
+        return if (speed in FAST_FORWARD_SPEEDS) speed else DEFAULT_FAST_FORWARD_SPEED
+    }
+
+    private fun setGameSpeed(percent: Int) {
+        if (!NativeLibrary.setGameSpeed(percent)) {
+            Toast.makeText(this, tr("Fast forward is not available in a multiplayer room"), Toast.LENGTH_SHORT).show()
+        }
+        updateFastForwardLabels()
+    }
+
+    private fun nextFastForwardSpeed() {
+        val speed = FAST_FORWARD_SPEEDS[(FAST_FORWARD_SPEEDS.indexOf(fastForwardSpeed()) + 1) % FAST_FORWARD_SPEEDS.size]
+        NativeLibrary.setSettingInt(NXUISetting.FastForwardSpeed, speed)
+        NativeConfig.saveGlobalConfig()
+        if (NativeLibrary.getGameSpeed() != NORMAL_SPEED) {
+            setGameSpeed(speed)
+        }
+        updateFastForwardLabels()
+    }
+
+    private fun updateFastForwardLabels() {
+        val active = NativeLibrary.getGameSpeed() != NORMAL_SPEED
+        findViewById<TextView>(R.id.menu_fast_forward).text = if (active) tr("Normal speed") else tr("Fast forward")
+        findViewById<TextView>(R.id.menu_fast_forward_speed).text = speedFactor(fastForwardSpeed())
+    }
+
+    private fun speedFactor(percent: Int): String {
+        return "\u00D7" + if (percent % 100 == 0) "${percent / 100}" else "${percent / 100}.${percent % 100 / 10}"
     }
 
     private fun saveState() {
@@ -669,6 +708,8 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEve
     private fun drawerMenuItems(): List<View> {
         return listOf(
             findViewById(R.id.menu_pause),
+            findViewById(R.id.menu_fast_forward),
+            findViewById(R.id.menu_fast_forward_speed),
             findViewById(R.id.menu_save_state),
             findViewById(R.id.menu_load_state),
             findViewById(R.id.menu_settings),
@@ -751,14 +792,34 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEve
         showFpsText.visibility = View.VISIBLE
         showDeviceText.visibility = View.VISIBLE
         val updater = object : Runnable {
+            private var speed = NORMAL_SPEED
+            private var gameFps = 0.0
+
+            // Measures that still hold frames of the last speed
+            private var mixedMeasures = 0
+
             override fun run() {
                 if (isDestroyed) {
                     return
                 }
                 val stats = NativeLibrary.getPerfStats()
+                val newSpeed = NativeLibrary.getGameSpeed()
+                if (newSpeed != speed) {
+                    speed = newSpeed
+                    mixedMeasures = 2
+                }
                 val fps = if (stats.size > 1) stats[1] else 0.0
                 val shaders = NativeLibrary.getShadersBuilding()
-                var fpsLine = String.format(Locale.US, "FPS: %.1f", fps)
+                // The frames of the game per second of its own time, which runs faster
+                if (mixedMeasures > 0) {
+                    mixedMeasures--
+                } else {
+                    gameFps = fps * NORMAL_SPEED / speed
+                }
+                var fpsLine = String.format(Locale.US, "FPS: %.1f", gameFps)
+                if (speed != NORMAL_SPEED) {
+                    fpsLine += " (" + speedFactor(speed) + ")"
+                }
                 if (shaders > 0) {
                     fpsLine += " | " + trCount("Building %n shader", "Building %n shaders", shaders.toLong())
                 }
@@ -1008,5 +1069,10 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEve
         private const val TAG = "NxEmu-Emulation"
         private const val DRAWER_REPEAT_MS = 220L
         private const val DRAWER_STICK_DEADZONE = 0.5f
+
+        // In percent
+        private const val NORMAL_SPEED = 100
+        private const val DEFAULT_FAST_FORWARD_SPEED = 200
+        private val FAST_FORWARD_SPEEDS = listOf(150, 200, 300, 400)
     }
 }

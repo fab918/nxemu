@@ -92,7 +92,7 @@ void FrameStep::StoreGpuCount(uint32_t offset, uint32_t count)
     }
 }
 
-void FrameStep::OnPresent(Memory::Memory & memory, bool video_playing)
+void FrameStep::OnPresent(Memory::Memory & memory, std::chrono::nanoseconds now, bool video_playing)
 {
     if (!Active())
     {
@@ -105,7 +105,6 @@ void FrameStep::OnPresent(Memory::Memory & memory, bool video_playing)
         LOG_INFO(Core, video_playing ? "Frame step: a video plays" : "Frame step: the video ended");
         Store(memory, m_step);
     }
-    const auto now = std::chrono::steady_clock::now();
     if (m_has_last)
     {
         double dt = std::chrono::duration<double>(now - m_last).count();

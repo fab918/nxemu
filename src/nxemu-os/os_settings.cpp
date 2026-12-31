@@ -119,6 +119,7 @@ static OsSetting settings[] = {
         {NXOsSetting::SystemNativeZstd, "system\\native_zstd", &osSettings.global_native_zstd, true},
         {NXOsSetting::UseSpeedLimit, nullptr, &osSettings.use_speed_limit, true},
         {NXOsSetting::UncappedPresent, nullptr, &osSettings.uncapped_present, false},
+        {NXOsSetting::GameSpeed, nullptr, &osSettings.game_speed, 100, 100, 400},
         {NXOsSetting::SystemMemoryLayout, "system\\memory_layout_mode", &osSettings.global_memory_layout_mode, MemoryLayout::Memory_4Gb},
         {NXOsSetting::SystemRegion, "system\\region", &osSettings.global_region_setting, kRegionOfLanguage},
         {NXOsSetting::CurrentUser, "system\\current_user", &osSettings.current_user, 0},

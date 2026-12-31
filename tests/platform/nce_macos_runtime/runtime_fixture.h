@@ -23,10 +23,11 @@ inline void Check(bool ok, const char* what) {
     if (!ok) { std::fprintf(stderr, "FAIL: %s\n", what); std::abort(); }
 }
 struct Timing final : ICoreTiming {
+    NativeGuestClock clock;
     void AddTicks(uint64_t) override {}
     int64_t GetDowncount() const override { return 1000000; }
     uint64_t GetClockTicks() const override { return 0; }
-    uint64_t NativeClockOffset() const override { return 0; }
+    const NativeGuestClock& NativeClock() const override { return clock; }
     void BeginCpuRun(uint32_t) override {}
     void EndCpuRun(uint32_t) override {}
     bool CpuHleSynchronizationEnabled() const override { return false; }

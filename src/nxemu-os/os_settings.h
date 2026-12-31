@@ -55,6 +55,7 @@ struct OSSettings
     bool global_native_zstd;
     bool use_speed_limit;
     bool uncapped_present;
+    uint16_t game_speed;
     uint16_t speed_limit;
     uint16_t global_speed_limit;
     uint32_t host_counter_frequency;

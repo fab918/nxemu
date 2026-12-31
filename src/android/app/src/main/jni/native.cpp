@@ -348,6 +348,18 @@ Java_org_nxemu_NativeLibrary_isPaused(JNIEnv * /*env*/, jclass /*clazz*/)
     return EmulationSession::GetInstance().IsPaused() ? JNI_TRUE : JNI_FALSE;
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_nxemu_NativeLibrary_setGameSpeed(JNIEnv * /*env*/, jclass /*clazz*/, jint percent)
+{
+    return EmulationSession::GetInstance().SetGameSpeed(static_cast<uint32_t>(percent)) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_org_nxemu_NativeLibrary_getGameSpeed(JNIEnv * /*env*/, jclass /*clazz*/)
+{
+    return static_cast<jint>(EmulationSession::GetInstance().GameSpeed());
+}
+
 extern "C" JNIEXPORT jlongArray JNICALL
 Java_org_nxemu_NativeLibrary_getSaveStates(JNIEnv * env, jclass /*clazz*/)
 {

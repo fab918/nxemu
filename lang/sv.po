@@ -5397,3 +5397,16 @@ msgstr "GPU · Bildrutor sparade i NxEmu Captures GPU (%1)"
 
 msgid "Cannot create the GPU capture directory in your home folder."
 msgstr "Kan inte skapa mappen för GPU-inspelningar i din hemmapp."
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Fast forward"
+msgstr "Snabbspolning"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Fast forward is not available in a multiplayer room"
+msgstr "Snabbspolning är inte tillgängligt i ett flerspelarrum"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Hold the shortcut to fast-forward until you release it, or press it briefly to switch."
+msgstr "Håll ned kortkommandot för att spola fram tills du släpper det, eller tryck kort för att växla."

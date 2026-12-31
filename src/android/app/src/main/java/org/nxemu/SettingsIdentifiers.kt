@@ -8,6 +8,7 @@ object NXUISetting {
     const val OverlayControlData = "nxui:OverlayControlData"
     const val ThemeMode = "nxui:ThemeMode"
     const val LockDrawer = "nxui:LockDrawer"
+    const val FastForwardSpeed = "nxui:FastForwardSpeed"
 }
 
 object NXCoreSetting {

@@ -98,6 +98,7 @@ private:
         SpeedLimited,
         SpeedUnlocked,
         SpeedUncapped,
+        ToggleFastForward,
         ToggleStartGamesInFullscreen,
         ToggleStartGamesWithUiHidden,
         ToggleAirplaneMode,
@@ -161,6 +162,7 @@ private:
         QuickSave,
         QuickLoad,
         OpenStatesDirectory,
+        FastForwardSpeedFirst = 830, // one per kFastForwardSpeeds
         SaveBackupFirst = 840,      // one per copy of the saves of the menu's game, to restore it
         AntiAliasingFirst = 860,    // one per AntiAliasing value
         ProfileFirst = 880,         // one per profile, to play as it
@@ -229,6 +231,13 @@ private:
     void QuickSave();
     void LoadState(size_t index);
     void ShowGameMessage(const std::string & text, uint64_t forMs = 0);
+    // A short press of its shortcut keeps it on until the next one, a long one until the release
+    bool FastForwarding() const;
+    int GameSpeed() const;
+    void SetFastForward(bool on);
+    void FastForwardPressed(SDL_JoystickID gamepad);
+    void ReleaseFastForward(const SDL_Event & event);
+    MenuItem FastForwardMenu(bool playing);
     void ShowGameMenu(Rml::Element * origin);
     void SetMenuRange(int id, int value);
     void SetDockedMode(bool docked);
@@ -415,6 +424,10 @@ private:
     Hidden m_hiddenBy = Hidden::Nothing;
     bool m_hintDue = false;
     uint64_t m_hintUntil = 0;
+    int m_measuredSpeed = 100; // speed of the game at the last measure
+    int m_mixedMeasures = 0;   // how many of the next measures still include another speed
+    uint64_t m_fastForwardPressedAt = 0; // 0 when its shortcut is not held
+    SDL_JoystickID m_fastForwardGamepad = 0; // 0 for the keyboard
     uint64_t m_versionCopiedUntil = 0;
     bool m_hideUi = false;
     bool m_applyStartOptions = false;

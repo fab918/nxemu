@@ -28,6 +28,7 @@ struct StubOperatingSystem : public IOperatingSystem
     IDeviceMemory & DeviceMemory() override { std::abort(); }
     void GatherGPUDirtyMemory(ICacheInvalidator * invalidator) override {}
     uint64_t GetGPUTicks() override { return {}; }
+    bool SetGameSpeed(uint32_t percent) override { return {}; }
     uint64_t GetProgramId() override { return {}; }
     bool GetExitLocked() const override { return {}; }
     void GameFrameEnd() override {}

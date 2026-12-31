@@ -5018,3 +5018,16 @@ msgstr "GPU · Fotogrammi salvati in NxEmu Captures GPU (%1)"
 
 msgid "Cannot create the GPU capture directory in your home folder."
 msgstr "Impossibile creare la cartella delle catture GPU nella tua cartella personale."
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Fast forward"
+msgstr "Avanzamento rapido"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Fast forward is not available in a multiplayer room"
+msgstr "L'avanzamento rapido non è disponibile in una stanza multigiocatore"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Hold the shortcut to fast-forward until you release it, or press it briefly to switch."
+msgstr "Tieni premuta la scorciatoia per accelerare fino al rilascio, o premila brevemente per attivare o disattivare."

@@ -9,6 +9,7 @@ constexpr const char * OverlayOpacity = "nxui:OverlayOpacity";
 constexpr const char * OverlayControlData = "nxui:OverlayControlData";
 constexpr const char * ThemeMode = "nxui:ThemeMode";
 constexpr const char * LockDrawer = "nxui:LockDrawer";
+constexpr const char * FastForwardSpeed = "nxui:FastForwardSpeed";
 constexpr const char * GameListSort = "nxui:GameListSort";
 constexpr const char * GameListView = "nxui:GameListView";
 constexpr const char * GameCardSize = "nxui:GameCardSize";

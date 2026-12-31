@@ -5035,3 +5035,16 @@ msgstr "ГП · Кадры сохранены в NxEmu Captures GPU (%1)"
 
 msgid "Cannot create the GPU capture directory in your home folder."
 msgstr "Не удалось создать папку для захватов ГП в вашей домашней папке."
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Fast forward"
+msgstr "Ускорение"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Fast forward is not available in a multiplayer room"
+msgstr "Ускорение недоступно в сетевой комнате"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Hold the shortcut to fast-forward until you release it, or press it briefly to switch."
+msgstr "Удерживайте сочетание клавиш для ускорения до отпускания или нажмите коротко для переключения."

@@ -126,6 +126,10 @@ object NativeLibrary {
     /** Both take a few seconds and return an error, or an empty text. */
     external fun saveState(): String
     external fun loadState(time: Long): String
+
+    /** The speed of the running game, in percent. False if the game must stay at the normal one. */
+    external fun setGameSpeed(percent: Int): Boolean
+    external fun getGameSpeed(): Int
     external fun getAppletCaptureBuffer(): ByteArray
     external fun getAppletCaptureWidth(): Int
     external fun getAppletCaptureHeight(): Int

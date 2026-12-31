@@ -31,6 +31,7 @@ struct UISettings
     bool showEmulationControls;
     bool showCheatsButton;
     bool showCpuBackend;
+    int32_t fastForwardSpeed; // percent of the normal speed
     StringMap shortcuts;
     Stringlist controllerInputDevices;
     bool showPerformance;

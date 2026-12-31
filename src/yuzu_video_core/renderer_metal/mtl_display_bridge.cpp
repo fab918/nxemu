@@ -151,8 +151,12 @@ bool DisplayBridge::CanSupersedeQueuedPresent() const {
         videoSettings.vsync_mode == VSyncMode::Mailbox) {
         return true;
     }
-    return g_settings != nullptr && !g_settings->GetBool(NXOsSetting::UseSpeedLimit) &&
-           g_settings->GetBool(NXOsSetting::UncappedPresent);
+    if (g_settings == nullptr) {
+        return false;
+    }
+    return g_settings->GetInt(NXOsSetting::GameSpeed) > 100 ||
+           (!g_settings->GetBool(NXOsSetting::UseSpeedLimit) &&
+            g_settings->GetBool(NXOsSetting::UncappedPresent));
 }
 
 DisplayBridge::Slot& DisplayBridge::SlotOf(const Vulkan::Frame* frame) {

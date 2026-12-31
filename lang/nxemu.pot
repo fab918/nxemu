@@ -2738,6 +2738,7 @@ msgid "Fills the window whatever its shape. The picture is deformed."
 msgstr ""
 
 #: src/nxemu/ui/views/general_dialog.cpp
+#: src/nxemu/ui/views/main_window.cpp
 msgid "On"
 msgstr ""
 
@@ -5140,4 +5141,17 @@ msgstr ""
 #: src/nxemu/ui/views/main_window.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "The copy could not be restored. The save data was not changed."
+msgstr ""
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Fast forward"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Fast forward is not available in a multiplayer room"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Hold the shortcut to fast-forward until you release it, or press it briefly to switch."
 msgstr ""

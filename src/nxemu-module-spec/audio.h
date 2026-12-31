@@ -26,6 +26,8 @@ nxinterface IAudioHost
     virtual uint64_t GlobalTimeUs() const = 0;
     virtual bool IsPaused() const = 0;
     virtual bool IsShuttingDown() const = 0;
+    // Of the guest time, in percent of real time
+    virtual uint32_t GameSpeed() const = 0;
     virtual bool SurroundAllowed() const = 0;
     virtual void GuestChannelsChanged() = 0;
 };

@@ -22,6 +22,8 @@
 
 #include <nxemu-module-spec/cpu.h>
 #include "core/shared_cpu_clock.h"
+#include "core/native_guest_clock.h"
+#include "core/speed_clock.h"
 #include "core/storage_read_bus.h"
 #include "nxemu-module-spec/base.h"
 
@@ -110,7 +112,13 @@ public:
     /// Moves the guest time, also back, and every pending event with it. Only while paused.
     void SetTime(std::chrono::nanoseconds time);
 
-    /// Whether the guest reads the clock of the host directly, and adds NativeClockOffset.
+    /// Runs the guest time faster than real time, in percent.
+    void SetSpeed(uint32_t percent);
+    uint32_t Speed() const {
+        return clock.Speed();
+    }
+
+    /// Whether the guest reads the clock of the host directly, through NativeClock.
     bool UsesNativeCpuClock() const {
         return cpu_hle_native_clock.load(std::memory_order_relaxed);
     }
@@ -159,8 +167,8 @@ public:
     /// Returns the current CNTPCT tick value.
     uint64_t GetClockTicks() const override;
 
-    uint64_t NativeClockOffset() const override {
-        return native_clock_offset.load(std::memory_order_relaxed);
+    const NativeGuestClock& NativeClock() const override {
+        return native_clock.State();
     }
     void BeginCpuRun(uint32_t core) override;
     void EndCpuRun(uint32_t core) override;
@@ -210,7 +218,8 @@ private:
     void Reset();
     bool UsesSharedCpuClock() const;
 
-    std::unique_ptr<Common::WallClock> clock;
+    std::unique_ptr<Common::WallClock> host_clock;
+    SpeedClock clock;
     SharedCpuClock shared_clock;
     std::atomic<bool> cpu_hle_native_clock{};
     // Device deadlines require a coherent guest clock even without HLE CPU charging.
@@ -218,7 +227,8 @@ private:
     std::atomic<bool> cpu_hle_enabled{};
     std::atomic<bool> cpu_hle_failed{};
     std::atomic<int64_t> fallback_time_offset_ns{};
-    std::atomic<uint64_t> native_clock_offset{};
+    NativeGuestClockSource native_clock;
+    uint64_t NativeCounter() const;
     std::mutex cpu_hle_transition_guard;
     std::mutex compilation_wait_guard;
     bool waiting_for_compilation{};

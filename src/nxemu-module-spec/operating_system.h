@@ -470,6 +470,9 @@ nxinterface IOperatingSystem
     virtual IDeviceMemory & DeviceMemory() = 0;
     virtual void GatherGPUDirtyMemory(ICacheInvalidator * invalidator) = 0;
     virtual uint64_t GetGPUTicks() = 0;
+    // Runs the game faster than the console, in percent; 100 is the normal speed. False if this game
+    // or this device cannot, or in a multiplayer room
+    virtual bool SetGameSpeed(uint32_t percent) = 0;
     virtual uint64_t GetProgramId() = 0;
     virtual bool GetExitLocked() const = 0;
     virtual void GameFrameEnd() = 0;

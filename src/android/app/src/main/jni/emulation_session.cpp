@@ -20,6 +20,7 @@
 #include <nxemu-module-spec/operating_system.h>
 #include <nxemu-module-spec/system_loader.h>
 #include <nxemu-module-spec/video.h>
+#include <nxemu-os/os_settings_identifiers.h>
 #include <nxemu/ui/applets/applet_input.h>
 #include <nxemu/ui/library/save_states.h>
 
@@ -527,6 +528,26 @@ bool EmulationSession::IsPaused()
         return false;
     }
     return m_state_work ? m_paused_after_state_work : m_system_modules->Modules().OperatingSystem().IsEmulationPaused();
+}
+
+bool EmulationSession::SetGameSpeed(uint32_t percent)
+{
+    std::lock_guard lock(m_mutex);
+    if (!m_system_modules || !m_system_modules->IsValid() || !m_system_modules->Modules().OperatingSystem().IsPoweredOn())
+    {
+        return true;
+    }
+    return m_system_modules->Modules().OperatingSystem().SetGameSpeed(percent);
+}
+
+uint32_t EmulationSession::GameSpeed()
+{
+    std::lock_guard lock(m_mutex);
+    if (!m_system_modules || !m_system_modules->IsValid() || !m_system_modules->Modules().OperatingSystem().IsPoweredOn())
+    {
+        return 100;
+    }
+    return static_cast<uint32_t>(SettingsStore::GetInstance().GetInt(NXOsSetting::GameSpeed));
 }
 
 std::vector<int64_t> EmulationSession::SaveStateTimes()

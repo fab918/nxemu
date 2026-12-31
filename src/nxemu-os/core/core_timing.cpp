@@ -103,7 +103,8 @@ struct CoreTiming::Event {
     }
 };
 
-CoreTiming::CoreTiming() : clock{Common::CreateOptimalClock(osSettings.host_counter_frequency)} {}
+CoreTiming::CoreTiming()
+    : host_clock{Common::CreateOptimalClock(osSettings.host_counter_frequency)}, clock{*host_clock} {}
 
 CoreTiming::~CoreTiming() {
     Reset();
@@ -135,8 +136,10 @@ void CoreTiming::Initialize(std::function<void()>&& on_thread_init_, bool allow_
     shutting_down = false;
     cpu_ticks = 0;
     fallback_time_offset_ns.store(0, std::memory_order_relaxed);
-    native_clock_offset.store(0, std::memory_order_relaxed);
+    native_clock.Reset(osSettings.host_counter_frequency != 0 ? osSettings.host_counter_frequency
+                                                              : Common::WallClock::CNTFRQ);
     cpu_hle_failed.store(false, std::memory_order_relaxed);
+    clock.SetSpeed(SpeedClock::NormalSpeed);
     const bool shared_clock_supported = allow_cpu_hle && is_multicore && !native_cpu_clock;
     shared_cpu_clock_enabled.store(shared_clock_supported, std::memory_order_release);
     bool supported = false;
@@ -156,7 +159,7 @@ void CoreTiming::Initialize(std::function<void()>&& on_thread_init_, bool allow_
     timer_wait_margin_ns = MaxTimerWaitMarginNs();
 #endif
     cpu_hle_enabled.store(osSettings.cpu_hle_synchronization && supported, std::memory_order_release);
-    shared_clock.Reset(clock.get());
+    shared_clock.Reset(&clock);
     LOG_INFO(Core, "Shared CPU clock: {}", UsesSharedCpuClock());
     if (osSettings.cpu_hle_synchronization && !supported)
         LOG_WARNING(Core, "CPU/HLE synchronization unavailable (multicore={}, guest64_backend={}, thread_counter={}); leaving HLE CPU charging disabled", is_multicore, allow_cpu_hle, counter_supported);
@@ -216,7 +219,7 @@ void CoreTiming::SetTime(std::chrono::nanoseconds time) {
         if (UsesNativeCpuClock()) {
             using GuestTicks = std::chrono::duration<int64_t, std::ratio<1, Common::WallClock::CNTFRQ>>;
             const GuestTicks ticks = std::chrono::duration_cast<GuestTicks>(shift);
-            native_clock_offset.fetch_add(static_cast<uint64_t>(ticks.count()), std::memory_order_relaxed);
+            native_clock.Shift(ticks.count());
         }
     } else {
         cpu_ticks += static_cast<uint64_t>(shift.count() * 51 / 50); // 1020 MHz
@@ -230,6 +233,24 @@ void CoreTiming::SetTime(std::chrono::nanoseconds time) {
     for (StorageReadBus& bus : storage_read_buses) {
         bus.Reset();
     }
+}
+
+uint64_t CoreTiming::NativeCounter() const {
+    // The counter that native code reads, or the ticks of the guest on a host without a known one.
+    return static_cast<uint64_t>(osSettings.host_counter_frequency != 0 ? host_clock->GetUptime()
+                                                                        : host_clock->GetCNTPCT());
+}
+
+void CoreTiming::SetSpeed(uint32_t percent) {
+    if (UsesNativeCpuClock()) {
+        native_clock.SetSpeed(
+            percent, [this] { return NativeCounter(); }, [&] { clock.SetSpeed(percent); },
+            [this] { return Common::WallClock::NSToCNTPCT(GetGlobalTimeNs().count()); });
+    } else {
+        clock.SetSpeed(percent);
+    }
+    // The next event is now due at another host time.
+    NotifyEvent();
 }
 
 bool CoreTiming::IsRunning() const {
@@ -349,10 +370,10 @@ uint64_t CoreTiming::GetClockTicks() const {
     if (UsesSharedCpuClock()) return Common::WallClock::NSToCNTPCT(shared_clock.Now());
     if (is_multicore) [[likely]] {
         // The services and the native code of the game compare their ticks.
-        if (UsesNativeCpuClock()) return clock->GetCNTPCT() + NativeClockOffset();
+        if (UsesNativeCpuClock()) return native_clock.Now([this] { return NativeCounter(); });
         if (fallback_time_offset_ns.load(std::memory_order_acquire))
             return Common::WallClock::NSToCNTPCT(GetGlobalTimeNs().count());
-        return clock->GetCNTPCT();
+        return clock.GetCNTPCT();
     }
     return Common::WallClock::CPUTickToCNTPCT(cpu_ticks);
 }
@@ -362,7 +383,7 @@ uint64_t CoreTiming::GetGPUTicks() const {
     if (is_multicore) [[likely]] {
         if (fallback_time_offset_ns.load(std::memory_order_acquire))
             return Common::WallClock::NSToGPUTick(GetGlobalTimeNs().count());
-        return clock->GetGPUTick();
+        return clock.GetGPUTick();
     }
     return Common::WallClock::CPUTickToGPUTick(cpu_ticks);
 }
@@ -581,15 +602,15 @@ void CoreTiming::Reset() {
 
 int64_t CoreTiming::WaitTimeNs(int64_t deadline) const {
     if (UsesSharedCpuClock())
-        return shared_clock.HostWaitNs(static_cast<uint64_t>(deadline));
-    return deadline - GetGlobalTimeNs().count();
+        return clock.ToHostNs(shared_clock.HostWaitNs(static_cast<uint64_t>(deadline)));
+    return clock.ToHostNs(deadline - GetGlobalTimeNs().count());
 }
 
 std::chrono::nanoseconds CoreTiming::GetGlobalTimeNs() const {
     if (UsesSharedCpuClock()) return std::chrono::nanoseconds{shared_clock.Now()};
     if (is_multicore) [[likely]] {
         const auto offset = fallback_time_offset_ns.load(std::memory_order_acquire);
-        return clock->GetTimeNS() + std::chrono::nanoseconds{offset};
+        return clock.GetTimeNS() + std::chrono::nanoseconds{offset};
     }
     return std::chrono::nanoseconds{Common::WallClock::CPUTickToNS(cpu_ticks)};
 }
@@ -599,7 +620,7 @@ std::chrono::microseconds CoreTiming::GetGlobalTimeUs() const {
     if (is_multicore) [[likely]] {
         if (fallback_time_offset_ns.load(std::memory_order_acquire))
             return std::chrono::duration_cast<std::chrono::microseconds>(GetGlobalTimeNs());
-        return clock->GetTimeUS();
+        return clock.GetTimeUS();
     }
     return std::chrono::microseconds{Common::WallClock::CPUTickToUS(cpu_ticks)};
 }
@@ -637,7 +658,7 @@ void CoreTiming::DisableCpuHleSynchronization(const char* reason) {
     if (UsesSharedCpuClock()) {
         shared_clock.Pause(true);
         const int64_t now = static_cast<int64_t>(shared_clock.Now());
-        fallback_time_offset_ns.store(now - clock->GetTimeNS().count(), std::memory_order_release);
+        fallback_time_offset_ns.store(now - clock.GetTimeNS().count(), std::memory_order_release);
         shared_cpu_clock_enabled.store(false, std::memory_order_release);
     }
     cpu_hle_enabled.store(false, std::memory_order_release);

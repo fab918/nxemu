@@ -9,6 +9,8 @@ namespace NXOsSetting
     constexpr const char * SystemUseMultiCore = "nxos:SystemUseMultiCore";
     constexpr const char * UseSpeedLimit = "nxos:UseSpeedLimit";
     constexpr const char * UncappedPresent = "nxos:UncappedPresent";
+    // Set by IOperatingSystem::SetGameSpeed, for the modules to read
+    constexpr const char * GameSpeed = "nxos:GameSpeed";
     constexpr const char * SystemDockedMode = "nxos:SystemDockedMode";
     constexpr const char * SystemMemoryLayout = "nxos:SystemMemoryLayout";
     constexpr const char * SystemRegion = "nxos:SystemRegion";

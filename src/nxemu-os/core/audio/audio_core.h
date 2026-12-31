@@ -68,6 +68,7 @@ public:
     uint64_t GlobalTimeUs() const override;
     bool IsPaused() const override;
     bool IsShuttingDown() const override;
+    uint32_t GameSpeed() const override;
     bool SurroundAllowed() const override;
     void GuestChannelsChanged() override;
 

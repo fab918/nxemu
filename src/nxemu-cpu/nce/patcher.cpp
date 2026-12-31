@@ -8,6 +8,7 @@
 #include "module_common/log.h"
 #include <nxemu-module-spec/operating_system.h>
 #include "nce/decode.h"
+#include "nce/guest_clock.h"
 #include "nce/guest_context.h"
 #include "nce/instructions.h"
 #include "nce/patcher.h"
@@ -17,9 +18,6 @@
 #include "common/literals.h"
 #include <cstdint>
 #include "common/asserts.h"
-#include <nxemu-core/settings/identifiers.h>
-
-extern IModuleSettings * g_settings;
 
 namespace Core::NCE
 {
@@ -1203,58 +1201,15 @@ void Patcher::WriteMsrHandler(ModuleDestLabel module_dest, oaknut::XReg src_reg)
     this->BranchToModule(module_dest);
 }
 
-// The guest counter as a 64.64 fixed-point multiple of the host's, low word first.
-static std::array<uint64_t, 2> GuestCounterFactor(uint32_t host_cntfrq)
-{
-    const uint64_t remainder = GuestCntfrq % host_cntfrq;
-    const uint64_t high_bits = (remainder << 32) / host_cntfrq;
-    const uint64_t low_bits = (((remainder << 32) % host_cntfrq) << 32) / host_cntfrq;
-    return {high_bits << 32 | low_bits, GuestCntfrq / host_cntfrq};
-}
-
 void Patcher::WriteCntpctHandler(ModuleDestLabel module_dest, oaknut::XReg dest_reg)
 {
-    const std::array<uint64_t, 2> raw_factor = GuestCounterFactor(static_cast<uint32_t>(g_settings->GetInt(NXCoreSetting::HostCounterFrequency)));
-
-    const auto use_x2_x3 = dest_reg.index() == 0 || dest_reg.index() == 1;
-    oaknut::XReg scratch0 = use_x2_x3 ? X2 : X0;
-    oaknut::XReg scratch1 = use_x2_x3 ? X3 : X1;
-
-    oaknut::Label factorlo;
-    oaknut::Label factorhi;
-
-    // Save scratches.
-    c.STP(scratch0, scratch1, SP, PRE_INDEXED, -16);
-
-    // Load counter value.
-    c.MRS(dest_reg, oaknut::SystemReg::CNTVCT_EL0);
-
-    // Load scaling factor.
-    c.LDR(scratch0, factorlo);
-    c.LDR(scratch1, factorhi);
-
-    // Multiply low bits and get result.
-    c.UMULH(scratch0, dest_reg, scratch0);
-
-    // Multiply high bits and add low bit result.
-    c.MADD(dest_reg, dest_reg, scratch1, scratch0);
-
-    // Move it to the time of the guest.
-    this->LoadThreadParameters(scratch0);
-    c.LDR(scratch0, scratch0, offsetof(NativeExecutionParameters, clock_offset));
-    c.ADD(dest_reg, dest_reg, scratch0);
-
-    // Reload scratches.
-    c.LDP(scratch0, scratch1, SP, POST_INDEXED, 16);
+    EmitGuestClockRead(c, dest_reg, [this](oaknut::XReg reg) {
+        this->LoadThreadParameters(reg);
+        c.LDR(reg, reg, offsetof(NativeExecutionParameters, clock));
+    });
 
     // Jump back to the instruction after the emulated MRS.
     this->BranchToModule(module_dest);
-
-    // Scaling factor constant values.
-    c.l(factorlo);
-    c.dx(raw_factor[0]);
-    c.l(factorhi);
-    c.dx(raw_factor[1]);
 }
 
 void Patcher::LockContext()

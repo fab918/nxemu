@@ -5001,3 +5001,16 @@ msgstr "GPU · NxEmu Captures GPU에 프레임을 저장했습니다 (%1)"
 
 msgid "Cannot create the GPU capture directory in your home folder."
 msgstr "홈 폴더에 GPU 캡처 폴더를 만들 수 없습니다."
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Fast forward"
+msgstr "빨리 감기"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Fast forward is not available in a multiplayer room"
+msgstr "멀티플레이 방에서는 빨리 감기를 사용할 수 없습니다"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Hold the shortcut to fast-forward until you release it, or press it briefly to switch."
+msgstr "단축키를 누르고 있으면 놓을 때까지 빨리 감고, 짧게 누르면 켜거나 끕니다."

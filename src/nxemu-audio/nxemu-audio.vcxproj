@@ -151,6 +151,7 @@
     <ClInclude Include="sink\sink.h" />
     <ClInclude Include="sink\sink_details.h" />
     <ClInclude Include="sink\sink_stream.h" />
+    <ClInclude Include="sink\time_stretch.h" />
     <ClInclude Include="sink\speaker_layout.h" />
   </ItemGroup>
   <ItemGroup>

@@ -136,6 +136,18 @@ foreach(_test test_audio_manager_lifetime test_circular_sink_cleanup)
 endforeach()
 
 # Guest audio renderer parameters: bounds, resample ratio and filter, guest layouts.
+add_executable(test_native_guest_clock native_guest_clock/native_guest_clock.cpp)
+target_include_directories(test_native_guest_clock PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/src/nxemu-os"
+    "${CMAKE_SOURCE_DIR}/external/oaknut/include")
+target_link_libraries(test_native_guest_clock PRIVATE nxemu_test_support yuzu_common Threads::Threads)
+nxemu_unit_test(test_native_guest_clock LINUX)
+
+add_executable(test_audio_speed audio_speed/audio_speed.cpp
+    "${CMAKE_SOURCE_DIR}/src/nxemu-audio/sink/sink_stream.cpp")
+target_include_directories(test_audio_speed PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_audio_speed PRIVATE nxemu_test_support yuzu_common common fmt::fmt Threads::Threads)
+nxemu_unit_test(test_audio_speed LINUX)
+
 add_executable(test_audio_renderer_bounds audio_renderer_bounds/bounds.cpp)
 target_include_directories(test_audio_renderer_bounds PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/src/nxemu-os" "${CMAKE_SOURCE_DIR}/external/boost"

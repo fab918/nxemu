@@ -35,7 +35,7 @@ public:
     void AddAddress(Memory::Memory & memory, uint64_t address);
     [[nodiscard]] bool Active() const;
     // video_playing: the game has a video decoder open
-    void OnPresent(Memory::Memory & memory, bool video_playing);
+    void OnPresent(Memory::Memory & memory, std::chrono::nanoseconds now, bool video_playing);
     void OnGpuListSubmitted();
     void OnGpuListCompleted();
 
@@ -51,13 +51,13 @@ private:
     std::atomic<uint32_t> m_gpu_submitted{};
     std::atomic<uint32_t> m_gpu_completed{};
     bool m_has_last{};
-    std::chrono::steady_clock::time_point m_last{};
+    std::chrono::nanoseconds m_last{};
     std::array<double, 5> m_samples{};
     uint32_t m_count{};
     uint32_t m_next{};
     float m_step{1.0f / 60.0f};
     bool m_video_playing{};
-    std::chrono::steady_clock::time_point m_report_start{};
+    std::chrono::nanoseconds m_report_start{};
     uint32_t m_report_frames{};
     double m_report_stepped{};
 };

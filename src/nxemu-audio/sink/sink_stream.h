@@ -20,6 +20,7 @@
 #include "nxemu-audio/common/common.h"
 #include "nxemu-audio/sink/reader_writer_queue.h"
 #include "nxemu-audio/sink/ring_buffer.h"
+#include "nxemu-audio/sink/time_stretch.h"
 
 struct AudioSinkBuffer
 {
@@ -139,6 +140,9 @@ public:
     void WaitFreeSpace(std::stop_token stop_token);
 
 protected:
+    // Fast-forwarding plays more than one frame of the game per frame of the device.
+    static constexpr uint32_t MaxSpeed = 400; // percent
+
     // Unblocks the ADSP waiting on a paused stream.
     void SignalPause();
 
@@ -155,6 +159,16 @@ protected:
     std::string name{};
 
 private:
+    // The callback plays this many percent of the device rate from the queue
+    uint32_t PlaybackSpeed() const;
+
+    // Fills frames from the queued buffers, in the layout of the device. Returns how many of them
+    // come from a buffer, the others are an underrun.
+    uint64_t PlayFrames(std::span<int16_t> output_buffer, uint64_t num_frames);
+
+    // Same, but plays `speed` percent of that many frames in the same time, at the same pitch
+    uint64_t PlayFramesFaster(std::span<int16_t> output_buffer, uint64_t num_frames, uint32_t speed);
+
     // Samples stay in the game's layout: 43,690 frames of 5.1 (910 ms), no less time than the
     // stereo queued when 5.1 was mixed down on the way in.
     RingBuffer<int16_t, 0x40000> samples_buffer;
@@ -166,6 +180,8 @@ private:
     bool had_underrun{false};
     // Queued samples read before conversion to the device layout, used only by the callback
     std::array<int16_t, TargetSampleCount * MaxChannels> convert_buffer{};
+    // Used only by the callback
+    AudioCore::Sink::TimeStretch time_stretch;
     std::atomic<uint32_t> queued_buffers{};
     // The ring size for audio out buffers (usually 4, rarely 2 or 8)
     uint32_t max_queue_size{};

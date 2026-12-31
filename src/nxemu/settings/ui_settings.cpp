@@ -92,6 +92,7 @@ namespace
         {nullptr, "ShowEmulationControls", &uiSettings.showEmulationControls, kShowEmulationControlsDefault},
         {nullptr, "ShowCheatsButton", &uiSettings.showCheatsButton, false},
         {NXUISetting::ShowCpuBackend, "Debug\\ShowCpuBackend", &uiSettings.showCpuBackend, false, true},
+        {nullptr, "FastForwardSpeed", &uiSettings.fastForwardSpeed, 200},
         {nullptr, "Shortcuts", &uiSettings.shortcuts},
         {nullptr, "Controllers\\InputDevices", &uiSettings.controllerInputDevices},
         {nullptr, "Performance\\Show", &uiSettings.showPerformance, false},

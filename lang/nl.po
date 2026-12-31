@@ -5018,3 +5018,16 @@ msgstr "GPU · Frames opgeslagen in NxEmu Captures GPU (%1)"
 
 msgid "Cannot create the GPU capture directory in your home folder."
 msgstr "Kan de map voor GPU-opnamen niet aanmaken in je persoonlijke map."
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Fast forward"
+msgstr "Vooruitspoelen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Fast forward is not available in a multiplayer room"
+msgstr "Vooruitspoelen is niet beschikbaar in een multiplayerkamer"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Hold the shortcut to fast-forward until you release it, or press it briefly to switch."
+msgstr "Houd de sneltoets ingedrukt om te versnellen tot je loslaat, of druk er kort op om te wisselen."

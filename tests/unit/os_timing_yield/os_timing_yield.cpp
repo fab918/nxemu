@@ -54,6 +54,120 @@ void TestTimerSleep() {
             "A far precise event must not change the sleep");
 }
 
+// A clock that the test moves by hand
+class ManualClock final : public Common::WallClock {
+public:
+    std::chrono::nanoseconds GetTimeNS() const override { return std::chrono::nanoseconds{now}; }
+    std::chrono::microseconds GetTimeUS() const override { return {}; }
+    std::chrono::milliseconds GetTimeMS() const override { return {}; }
+    int64_t GetCNTPCT() const override { return {}; }
+    int64_t GetGPUTick() const override { return {}; }
+    int64_t GetUptime() const override { return now; }
+    bool IsNative() const override { return false; }
+    int64_t now{};
+};
+
+void TestSpeedClock() {
+    constexpr int64_t hour = 3'600'000'000'000;
+    ManualClock host;
+    host.now = hour;
+    Core::Timing::SpeedClock clock{host};
+    Require(clock.GetTimeNS().count() == hour, "The normal speed must give the time of the host");
+
+    // After an hour of play, neither turning it on nor off may move the time.
+    clock.SetSpeed(400);
+    Require(clock.GetTimeNS().count() == hour, "A new speed must not change the elapsed time");
+    host.now += 1'000'000;
+    Require(clock.GetTimeNS().count() == hour + 4'000'000, "The time must run four times faster");
+    clock.SetSpeed(100);
+    Require(clock.GetTimeNS().count() == hour + 4'000'000, "The normal speed must not go back in time");
+    host.now += 1'000'000;
+    Require(clock.GetTimeNS().count() == hour + 5'000'000, "The normal speed must follow the host again");
+    clock.SetSpeed(0);
+    Require(clock.Speed() == 100, "The time must never stop");
+
+    clock.SetSpeed(150);
+    Require(clock.ToHostNs(150) == 100 && clock.ToHostNs(1) == 1 &&
+                clock.ToHostNs(INT64_MAX) > INT64_MAX / 2,
+            "A wait must be shorter by the speed, rounded up");
+    const int64_t ns = clock.GetTimeNS().count();
+    Require(clock.GetCNTPCT() == static_cast<int64_t>(Common::WallClock::NSToCNTPCT(ns)) &&
+                clock.GetGPUTick() == static_cast<int64_t>(Common::WallClock::NSToGPUTick(ns)),
+            "Every counter must show the same time");
+}
+
+// Readers must see a time that never goes back, on any thread, while the speed changes.
+void TestSpeedChangesWhileReading(bool allow_cpu_hle, bool native_clock) {
+    osSettings.cpu_hle_synchronization = false;
+    Core::Timing::CoreTiming timing;
+    timing.SetMulticore(true);
+    timing.Initialize([] {}, allow_cpu_hle, native_clock);
+    timing.Pause(false);
+
+    std::atomic<int64_t> latest{};
+    std::atomic<bool> stop{};
+    std::atomic<bool> went_back{};
+    std::vector<std::thread> readers;
+    for (int i = 0; i < 3; ++i) {
+        readers.emplace_back([&] {
+            while (!stop) {
+                const int64_t before = latest.load();
+                const int64_t now = static_cast<int64_t>(timing.GetClockTicks());
+                if (now < before) went_back = true;
+                int64_t seen = before;
+                while (seen < now && !latest.compare_exchange_weak(seen, now)) {}
+            }
+        });
+    }
+    const std::chrono::steady_clock::time_point end =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds{500};
+    constexpr uint32_t speeds[] = {200, 100, 400, 150, 100, 300};
+    for (size_t i = 0; std::chrono::steady_clock::now() < end; ++i) {
+        timing.SetSpeed(speeds[i % std::size(speeds)]);
+        std::this_thread::yield();
+    }
+    stop = true;
+    for (std::thread& reader : readers) reader.join();
+    Require(!went_back, "The guest time went back while the speed changed");
+
+    // The events use nanoseconds and the games ticks: both must tell the same time.
+    const int64_t ticks = static_cast<int64_t>(Common::WallClock::NSToCNTPCT(timing.GetGlobalTimeNs().count()));
+    Require(std::abs(static_cast<int64_t>(timing.GetClockTicks()) - ticks) < 19'200 * 5,
+            "The ticks and the nanoseconds of the guest must stay together");
+}
+
+// An event already waited for must come sooner when the speed goes up.
+void TestSpeedMovesPendingEvent(bool allow_cpu_hle, bool native_clock) {
+    osSettings.cpu_hle_synchronization = false;
+    Core::Timing::CoreTiming timing;
+    timing.SetMulticore(true);
+    timing.Initialize([] {}, allow_cpu_hle, native_clock);
+    timing.Pause(false);
+
+    std::mutex m;
+    std::condition_variable cv;
+    bool fired = false;
+    const std::shared_ptr<Core::Timing::EventType> evt = Core::Timing::CreateEvent(
+        "FastForward", [&](int64_t, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
+            std::scoped_lock lk{m};
+            fired = true;
+            cv.notify_one();
+            return std::nullopt;
+        });
+    const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+    timing.ScheduleEvent(std::chrono::seconds{4}, evt);
+    std::this_thread::sleep_for(std::chrono::milliseconds{20});
+    timing.SetSpeed(400);
+    {
+        std::unique_lock lk{m};
+        Require(cv.wait_for(lk, std::chrono::seconds{3}, [&] { return fired; }),
+                "An event must follow a speed set while it is waited for");
+    }
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    Require(elapsed > std::chrono::milliseconds{950}, "An event must not come before its guest time");
+    timing.UnscheduleEvent(evt, Core::Timing::UnscheduleEventType::Wait);
+}
+
 void RunCoreTimingScenario(bool allow_cpu_hle) {
     osSettings.cpu_hle_synchronization = allow_cpu_hle;
 
@@ -260,6 +374,13 @@ void TestYieldScheduleCountProtocol() {
 } // namespace
 
 int main() {
+    TestSpeedClock();
+    for (const bool allow_cpu_hle : {false, true}) {
+        TestSpeedChangesWhileReading(allow_cpu_hle, false);
+        TestSpeedMovesPendingEvent(allow_cpu_hle, false);
+    }
+    TestSpeedChangesWhileReading(true, true);
+    TestSpeedMovesPendingEvent(true, true);
     TestLowPowerMicroSleepFlag();
     TestTimerSleep();
     RunCoreTimingScenario(true);

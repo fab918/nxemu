@@ -191,7 +191,7 @@ double PerfStats::GetLastFrameTimeScale() const {
     return duration_cast<DoubleSecs>(previous_frame_length).count() / FRAME_LENGTH;
 }
 
-void SpeedLimiter::DoSpeedLimiting(microseconds current_system_time_us) {
+void SpeedLimiter::DoSpeedLimiting(microseconds current_system_time_us, uint32_t clock_speed) {
     if (osSettings.use_multi_core ||
         !osSettings.use_speed_limit) {
         return;
@@ -199,7 +199,7 @@ void SpeedLimiter::DoSpeedLimiting(microseconds current_system_time_us) {
 
     auto now = Clock::now();
 
-    const double sleep_scale = osSettings.speed_limit / 100.0;
+    const double sleep_scale = osSettings.speed_limit * clock_speed / 10000.0;
 
     // Max lag caused by slow frames. Shouldn't be more than the length of a frame at the current
     // speed percent or it will clamp too much and prevent this from properly limiting to that

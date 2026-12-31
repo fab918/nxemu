@@ -413,6 +413,9 @@
     <ClInclude Include="sink\sink_stream.h">
       <Filter>Header Files\sink</Filter>
     </ClInclude>
+    <ClInclude Include="sink\time_stretch.h">
+      <Filter>Header Files\sink</Filter>
+    </ClInclude>
     <ClInclude Include="sink\speaker_layout.h">
       <Filter>Header Files\sink</Filter>
     </ClInclude>

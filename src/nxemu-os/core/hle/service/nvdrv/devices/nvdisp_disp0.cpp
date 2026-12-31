@@ -78,6 +78,7 @@ void nvdisp_disp0::Composite(std::span<const Nvnflinger::HwcLayer> sorted_layers
         osSettings.use_video_framerate) {
         speed_scale = 1.f;
     }
+    speed_scale *= static_cast<float>(system.CoreTiming().Speed()) / 100.f;
     frame_interval_ns = Common::Android::FrameIntervalNs(swap_interval, speed_scale);
 #endif
     std::vector<VideoFramebufferConfig> output_layers;
@@ -124,7 +125,8 @@ void nvdisp_disp0::Composite(std::span<const Nvnflinger::HwcLayer> sorted_layers
     }
 
     system.GetVideo().RequestComposite(output_layers.data(), (uint32_t)output_layers.size(), output_fences.data(), (uint32_t)output_fences.size());
-    system.FrameStep().OnPresent(system.ApplicationMemory(), system.GetNVDECActive());
+    system.FrameStep().OnPresent(system.ApplicationMemory(), system.CoreTiming().GetGlobalTimeNs(),
+                                  system.GetNVDECActive());
     system.GetPerfStats().EndSystemFrame();
     system.GetPerfStats().BeginSystemFrame();
 }

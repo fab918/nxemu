@@ -151,6 +151,8 @@ constexpr uint64_t kScanIndicatorDelayMs = 250;
 constexpr uint64_t kGameHintMs = 4000;
 constexpr uint64_t kMouseHideMs = 2500;
 constexpr uint64_t kGameMessageMs = 2000;
+constexpr uint64_t kLongPressMs = 300;
+constexpr int kFastForwardSpeeds[] = {150, 200, 300, 400}; // percent of the normal speed
 
 const char * const kGameSorts[] = {TrMark("Name"), TrMark("Publisher"), TrMark("Recent"), TrMark("Play time"), TrMark("Size")};
 constexpr int kGameSortCount = static_cast<int>(sizeof(kGameSorts) / sizeof(kGameSorts[0]));
@@ -326,6 +328,16 @@ void SetSpeedMode(SpeedMode mode)
     settings.SetBool(NXOsSetting::UseSpeedLimit, mode == SpeedMode::Limited);
 }
 
+std::string SpeedFactor(int percent)
+{
+    std::string text = std::to_string(percent / 100);
+    if (percent % 100 != 0)
+    {
+        text += "." + std::to_string(percent % 100 / 10);
+    }
+    return "\xC3\x97" + text; // multiplication sign
+}
+
 // The grid keeps padding on its left for the ring of the selected card: the cards only have
 // what is left of its width.
 float GridPadding(Rml::Element * grid)
@@ -349,6 +361,7 @@ const MainWindow::HotkeyAction MainWindow::kHotkeyActions[] = {
     {HotkeyId::SpeedLimit, Action::ToggleSpeedLimit},
     {HotkeyId::QuickSave, Action::QuickSave},
     {HotkeyId::QuickLoad, Action::QuickLoad},
+    {HotkeyId::FastForward, Action::ToggleFastForward},
 };
 
 MainWindow::MainWindow(UiWindow & window, EmulatorSession & session, GameLibrary & library, std::filesystem::path assetDir) :
@@ -508,6 +521,7 @@ void MainWindow::RequestQuit()
 
 void MainWindow::HandleEvent(const SDL_Event & event)
 {
+    ReleaseFastForward(event);
     if (!m_launchOptions.gpuCapture.empty() && event.type == SDL_EVENT_KEY_DOWN &&
         event.key.key == SDLK_G && (event.key.mod & SDL_KMOD_CTRL) && (event.key.mod & SDL_KMOD_SHIFT) &&
         !DialogOpen() && m_session.IsRunning() && GameArea())
@@ -527,6 +541,10 @@ void MainWindow::HandleEvent(const SDL_Event & event)
         {
             if (Hotkeys::GetGamepad(hotkey.id) == chord && (hotkey.action != Action::ExitFullscreen || m_window.IsFullscreen()))
             {
+                if (hotkey.action == Action::ToggleFastForward)
+                {
+                    FastForwardPressed(event.jbutton.which);
+                }
                 Post(hotkey.action);
                 return;
             }
@@ -585,6 +603,10 @@ void MainWindow::HandleEvent(const SDL_Event & event)
             }
             if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat)
             {
+                if (hotkey.action == Action::ToggleFastForward)
+                {
+                    FastForwardPressed(0);
+                }
                 Post(hotkey.action);
             }
             return;
@@ -1070,6 +1092,77 @@ void MainWindow::ShowGameMessage(const std::string & text, uint64_t forMs)
     m_gameMessageUntil = forMs != 0 ? SDL_GetTicks() + forMs : 0;
 }
 
+bool MainWindow::FastForwarding() const
+{
+    return m_session.IsRunning() && GameSpeed() > 100;
+}
+
+int MainWindow::GameSpeed() const
+{
+    return std::max(SettingsStore::GetInstance().GetInt(NXOsSetting::GameSpeed), 100);
+}
+
+void MainWindow::SetFastForward(bool on)
+{
+    if (m_phase != EmulatorSession::Phase::Running && m_phase != EmulatorSession::Phase::Paused)
+    {
+        return;
+    }
+    const int speed = std::clamp(uiSettings.fastForwardSpeed, kFastForwardSpeeds[0], *(std::end(kFastForwardSpeeds) - 1));
+    if (!m_session.Modules().OperatingSystem().SetGameSpeed(on ? static_cast<uint32_t>(speed) : 100))
+    {
+        ShowGameMessage(Tr("Fast forward is not available in a multiplayer room"), kGameMessageMs);
+    }
+    m_menuDirty = true;
+    UpdateStatusText();
+}
+
+void MainWindow::FastForwardPressed(SDL_JoystickID gamepad)
+{
+    // The press that turns it off does nothing more when released.
+    m_fastForwardPressedAt = FastForwarding() ? 0 : SDL_GetTicks();
+    m_fastForwardGamepad = gamepad;
+}
+
+void MainWindow::ReleaseFastForward(const SDL_Event & event)
+{
+    if (m_fastForwardPressedAt == 0)
+    {
+        return;
+    }
+    // A modifier may be released first: only the key itself counts.
+    const bool key = event.type == SDL_EVENT_KEY_UP && m_fastForwardGamepad == 0 && event.key.key == Hotkeys::Get(HotkeyId::FastForward).key;
+    const bool button = event.type == SDL_EVENT_JOYSTICK_BUTTON_UP && m_fastForwardGamepad == event.jbutton.which && event.jbutton.button < 64 &&
+                        (Hotkeys::GetGamepad(HotkeyId::FastForward).buttons & (uint64_t{1} << event.jbutton.button)) != 0;
+    const bool unplugged = event.type == SDL_EVENT_JOYSTICK_REMOVED && m_fastForwardGamepad == event.jdevice.which;
+    if (!key && !button && !unplugged)
+    {
+        return;
+    }
+    if (SDL_GetTicks() - m_fastForwardPressedAt >= kLongPressMs && FastForwarding())
+    {
+        SetFastForward(false);
+    }
+    m_fastForwardPressedAt = 0;
+}
+
+MenuItem MainWindow::FastForwardMenu(bool playing)
+{
+    MenuItem toggle = MenuItem::Check(static_cast<int>(Action::ToggleFastForward), Tr("On"), FastForwarding(), ShortcutLabel(Action::ToggleFastForward));
+    toggle.hint = Tr("Hold the shortcut to fast-forward until you release it, or press it briefly to switch.");
+    std::vector<MenuItem> items;
+    items.push_back(std::move(toggle));
+    items.push_back(MenuItem::Separator());
+    for (size_t i = 0; i < std::size(kFastForwardSpeeds); i++)
+    {
+        items.push_back(MenuItem::Choice(static_cast<int>(Action::FastForwardSpeedFirst) + static_cast<int>(i), SpeedFactor(kFastForwardSpeeds[i]), uiSettings.fastForwardSpeed == kFastForwardSpeeds[i]));
+    }
+    MenuItem menu = MenuItem::Submenu(Tr("Fast forward"), std::move(items));
+    menu.tag = ShortcutLabel(Action::ToggleFastForward);
+    menu.enabled = playing;
+    return menu;
+}
+
 void MainWindow::Post(Action action)
 {
     m_pendingActions.push_back(action);
@@ -1539,6 +1632,7 @@ void MainWindow::Run(Action action)
         UpdateStatusText();
         break;
     }
+    case Action::ToggleFastForward: SetFastForward(!FastForwarding()); break;
     case Action::OpenAppDirectory: OpenDirectory(Common::FS::GetYuzuPathString(Common::FS::YuzuPath::YuzuDir)); break;
     case Action::OpenLogDirectory: OpenDirectory(Common::FS::GetYuzuPathString(Common::FS::YuzuPath::LogDir)); break;
     case Action::OpenCrashDirectory: OpenDirectory(Common::FS::GetYuzuPathString(Common::FS::YuzuPath::CrashDumpsDir)); break;
@@ -1605,6 +1699,18 @@ void MainWindow::Run(Action action)
         if (backup >= 0 && static_cast<int>(action) < static_cast<int>(Action::AntiAliasingFirst))
         {
             RestoreSaves(static_cast<size_t>(backup));
+            break;
+        }
+        const int fastForwardSpeed = static_cast<int>(action) - static_cast<int>(Action::FastForwardSpeedFirst);
+        if (fastForwardSpeed >= 0 && fastForwardSpeed < static_cast<int>(std::size(kFastForwardSpeeds)))
+        {
+            uiSettings.fastForwardSpeed = kFastForwardSpeeds[fastForwardSpeed];
+            SaveUISetting();
+            if (FastForwarding())
+            {
+                SetFastForward(true);
+            }
+            m_menuDirty = true;
             break;
         }
         const int aa = static_cast<int>(action) - static_cast<int>(Action::AntiAliasingFirst);
@@ -1913,6 +2019,7 @@ void MainWindow::RebuildMenu()
     });
     speed.tag = ShortcutLabel(Action::ToggleSpeedLimit); // the shortcut steps through them
     emulation.push_back(std::move(speed));
+    emulation.push_back(FastForwardMenu(playing));
     emulation.push_back(check(Action::ToggleAirplaneMode, Tr("Airplane mode"), SettingsStore::GetInstance().GetBool(NXOsSetting::AirplaneMode)));
 
     // Fullscreen and the hidden interface are for a game: without one, the
@@ -3703,7 +3810,7 @@ void MainWindow::ResetWindowSize(int width, int height)
 
 void MainWindow::MeasureGame()
 {
-    m_speedText.clear();
+    const std::string lastSpeedText = std::exchange(m_speedText, {});
     const bool measured = m_longestMeasured;
     const bool gpuTimeMeasured = m_gpuTimeMeasured;
     m_longestMeasured = false;
@@ -3743,7 +3850,17 @@ void MainWindow::MeasureGame()
         }
         if (std::isfinite(stats.average_game_fps) && stats.average_game_fps != 0)
         {
-            m_speedText = stdstr_f("%.0f", std::round(stats.average_game_fps));
+            // Frames per second of the game, not of the PC, which draws more of them when it
+            // fast-forwards. Each measure is an average with the one before: after a change of
+            // speed, two of them mix both speeds.
+            const int speed = GameSpeed();
+            if (std::exchange(m_measuredSpeed, speed) != speed)
+            {
+                m_mixedMeasures = 2;
+            }
+            const bool mixed = m_mixedMeasures > 0 && !lastSpeedText.empty();
+            m_mixedMeasures = std::max(m_mixedMeasures - 1, 0);
+            m_speedText = mixed ? lastSpeedText : stdstr_f("%.0f", std::round(stats.average_game_fps * 100.0 / speed));
         }
     }
     if (!machine)
@@ -3795,6 +3912,10 @@ void MainWindow::UpdateStatusText()
         {
             status += "<span class=\"status-metric-value status-fps-number\">" + encode(m_speedText) +
                       "</span><span class=\"status-metric-label\">FPS</span>";
+            if (FastForwarding())
+            {
+                status += "<span class=\"status-metric-value status-fast-forward\">(" + SpeedFactor(GameSpeed()) + ")</span>";
+            }
         }
     }
     else if (!m_firmwareVersion.empty())
@@ -3806,6 +3927,12 @@ void MainWindow::UpdateStatusText()
     {
         text->SetInnerRML(status);
     }
+    const bool fastForwarding = FastForwarding();
+    if (fastForwarding)
+    {
+        SetText("fast-forward-text", SpeedFactor(GameSpeed()));
+    }
+    m_document->SetClass("fast-forwarding", fastForwarding);
     const SpeedMode speedMode = CurrentSpeedMode();
     const bool unlocked = m_session.IsRunning() && !m_speedText.empty() && speedMode != SpeedMode::Limited;
     m_document->SetClass("speed-unlocked", unlocked);

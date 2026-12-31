@@ -103,6 +103,9 @@ public:
     void Stop();
     void SetPaused(bool paused);
     bool IsPaused();
+    // In percent of the normal speed. False if the game must stay at the normal one.
+    bool SetGameSpeed(uint32_t percent);
+    uint32_t GameSpeed();
     std::vector<int64_t> SaveStateTimes(); // of the running game, newest first
     // They run until the work is done and return an error, or nothing. A game that was paused goes on after a load.
     std::string SaveState();

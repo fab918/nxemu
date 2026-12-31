@@ -2689,6 +2689,11 @@ body.shaders-background #status-text
     text-align: right;
 }
 
+.status-fast-forward
+{
+    margin-left: 5dp;
+}
+
 .status-firmware-label
 {
     margin-right: 4dp;
@@ -2802,6 +2807,35 @@ body.compact #profile .select-icon
     background-color: rgba(7, 11, 20, 215);
     color: #e6ebf2;
     font-size: 15dp;
+}
+
+/* In the corner of the game while it runs faster than the console */
+#fast-forward
+{
+    display: none;
+    position: absolute;
+    right: 16dp;
+    bottom: 48dp;
+    z-index: 3;
+    align-items: center;
+    padding: 4dp 12dp;
+    border-radius: 8dp;
+    background-color: rgba(7, 11, 20, 215);
+    color: #e6ebf2;
+    font-size: 16dp;
+    font-weight: bold;
+    pointer-events: none;
+}
+
+body.fast-forwarding #fast-forward
+{
+    display: flex;
+}
+
+#fast-forward .fast-forward-sign
+{
+    margin-right: 6dp;
+    font-size: 20dp;
 }
 
 /* How the game runs: a panel in the corner of it, that the game shows

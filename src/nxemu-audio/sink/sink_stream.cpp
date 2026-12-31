@@ -200,11 +200,7 @@ void AudioSinkStream::ProcessAudioIn(std::span<const int16_t> input_buffer, uint
 
 void AudioSinkStream::ProcessAudioOutAndRender(std::span<int16_t> output_buffer, uint64_t num_frames)
 {
-    const uint64_t num_channels = GetDeviceChannels();
-    const uint64_t frame_size = num_channels;
-    const uint64_t frame_size_bytes = frame_size * sizeof(int16_t);
-    uint64_t frames_written{0};
-    uint64_t actual_frames_written{0};
+    const uint64_t frame_size = GetDeviceChannels();
     if (num_frames == 0)
     {
         return;
@@ -223,15 +219,41 @@ void AudioSinkStream::ProcessAudioOutAndRender(std::span<int16_t> output_buffer,
         }
 
         // Silence must cover the negotiated channel count, not a fixed six-sample array.
-        for (uint64_t i = frames_written; i < num_frames; i++)
-        {
-            std::memset(&output_buffer[i * frame_size], 0, frame_size_bytes);
-        }
+        std::fill_n(output_buffer.begin(), num_frames * frame_size, int16_t{0});
         last_frame.fill(0);
         had_underrun = false;
         return;
     }
 
+    const uint32_t speed = PlaybackSpeed();
+    const uint64_t frames_played = speed == 100 && !time_stretch.Active() ? PlayFrames(output_buffer, num_frames) : PlayFramesFaster(output_buffer, num_frames, speed);
+
+    std::scoped_lock lk{sample_count_lock};
+    last_sample_count_update_time = std::chrono::nanoseconds{host.GlobalTimeNs()};
+    min_played_sample_count = max_played_sample_count;
+    max_played_sample_count += frames_played;
+}
+
+uint32_t AudioSinkStream::PlaybackSpeed() const
+{
+    return std::clamp(host.GameSpeed(), 100u, MaxSpeed);
+}
+
+uint64_t AudioSinkStream::PlayFramesFaster(std::span<int16_t> output_buffer, uint64_t num_frames, uint32_t speed)
+{
+    uint64_t played = 0;
+    time_stretch.Play(output_buffer, num_frames, GetDeviceChannels(), speed, [&](std::span<int16_t> frames, uint64_t count) {
+        played += PlayFrames(frames, count);
+    });
+    return played;
+}
+
+uint64_t AudioSinkStream::PlayFrames(std::span<int16_t> output_buffer, uint64_t num_frames)
+{
+    const uint64_t frame_size = GetDeviceChannels();
+    const uint64_t frame_size_bytes = frame_size * sizeof(int16_t);
+    uint64_t frames_written{0};
+    uint64_t actual_frames_written{0};
     while (frames_written < num_frames)
     {
         if (playing_buffer.consumed || playing_buffer.frames == 0)
@@ -321,13 +343,7 @@ void AudioSinkStream::ProcessAudioOutAndRender(std::span<int16_t> output_buffer,
     }
 
     std::memcpy(&last_frame[0], &output_buffer[(frames_written - 1) * frame_size], frame_size_bytes);
-
-    {
-        std::scoped_lock lk{sample_count_lock};
-        last_sample_count_update_time = std::chrono::nanoseconds{host.GlobalTimeNs()};
-        min_played_sample_count = max_played_sample_count;
-        max_played_sample_count += actual_frames_written;
-    }
+    return actual_frames_written;
 }
 
 uint64_t AudioSinkStream::GetExpectedPlayedSampleCount()
@@ -344,10 +360,12 @@ uint64_t AudioSinkStream::GetExpectedPlayedSampleCount()
 void AudioSinkStream::WaitFreeSpace(std::stop_token stop_token)
 {
     std::unique_lock lk{release_mutex};
-    release_cv.wait_for(lk, std::chrono::milliseconds(5), [this]() { return paused || queued_buffers < max_queue_size; });
-    if (queued_buffers > max_queue_size + 3)
+    // A callback that plays faster empties more buffers at once.
+    const auto max_queued = [this] { return max_queue_size * PlaybackSpeed() / 100; };
+    release_cv.wait_for(lk, std::chrono::milliseconds(5), [&] { return paused || queued_buffers < max_queued(); });
+    if (queued_buffers > max_queued() + 3)
     {
-        Common::CondvarWait(release_cv, lk, stop_token, [this] { return paused || queued_buffers < max_queue_size; });
+        Common::CondvarWait(release_cv, lk, stop_token, [&] { return paused || queued_buffers < max_queued(); });
     }
 }
 
@@ -355,6 +373,7 @@ void AudioSinkStream::ResetDeviceChannels(uint32_t channels)
 {
     device_channels.store(channels, std::memory_order_relaxed);
     last_frame.fill(0);
+    time_stretch.Clear();
 }
 
 void AudioSinkStream::SignalPause()
